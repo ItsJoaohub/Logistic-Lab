@@ -1,0 +1,19 @@
+faixa_prazo (ganho 0.768959)
+  curto:
+    faixa_distancia (ganho 0.751266)
+      mesma_cidade:
+        prioridade = media
+      mesmo_estado:
+        prioridade = alta
+      outro_estado:
+        prioridade = alta
+  longo:
+    prioridade = baixa
+  medio:
+    faixa_distancia (ganho 0.984106)
+      mesma_cidade:
+        prioridade = baixa
+      mesmo_estado:
+        prioridade = baixa
+      outro_estado:
+        prioridade = media

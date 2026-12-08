@@ -1,0 +1,23 @@
+Registros de treino: 88364
+Classes: alta = 10041, baixa = 53004, media = 25319
+Entropia do conjunto H(S) = 1.315505
+
+Ganho(S, A) = H(S) - soma (|Sv| / |S|) * H(Sv)
+
+Atributo faixa_prazo
+  H(S) = 1.315505
+  curto: n = 12794, peso = 0.144787, H = 0.751266
+  longo: n = 36262, peso = 0.410371, H = 0.000000
+  medio: n = 39308, peso = 0.444842, H = 0.984106
+  Entropia restante = 0.546546
+  Ganho de informacao = 0.768959
+
+Atributo faixa_distancia
+  H(S) = 1.315505
+  mesma_cidade: n = 4535, peso = 0.051322, H = 0.966673
+  mesmo_estado: n = 27279, peso = 0.308712, H = 0.899604
+  outro_estado: n = 56550, peso = 0.639967, H = 1.121675
+  Entropia restante = 1.045164
+  Ganho de informacao = 0.270341
+
+Atributo mais relevante: faixa_prazo

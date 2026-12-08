@@ -1,0 +1,42 @@
+{
+  "atributo": "faixa_prazo",
+  "ganho": 0.7689594647634941,
+  "classe": "baixa",
+  "ramos": {
+    "curto": {
+      "atributo": "faixa_distancia",
+      "ganho": 0.751266260055363,
+      "classe": "alta",
+      "ramos": {
+        "mesma_cidade": {
+          "classe": "media"
+        },
+        "mesmo_estado": {
+          "classe": "alta"
+        },
+        "outro_estado": {
+          "classe": "alta"
+        }
+      }
+    },
+    "longo": {
+      "classe": "baixa"
+    },
+    "medio": {
+      "atributo": "faixa_distancia",
+      "ganho": 0.9841062816718216,
+      "classe": "media",
+      "ramos": {
+        "mesma_cidade": {
+          "classe": "baixa"
+        },
+        "mesmo_estado": {
+          "classe": "baixa"
+        },
+        "outro_estado": {
+          "classe": "media"
+        }
+      }
+    }
+  }
+}

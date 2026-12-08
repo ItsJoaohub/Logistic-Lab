@@ -1,0 +1,7 @@
+SE faixa_prazo = curto E faixa_distancia = mesma_cidade ENTAO prioridade = media
+SE faixa_prazo = curto E faixa_distancia = mesmo_estado ENTAO prioridade = alta
+SE faixa_prazo = curto E faixa_distancia = outro_estado ENTAO prioridade = alta
+SE faixa_prazo = longo ENTAO prioridade = baixa
+SE faixa_prazo = medio E faixa_distancia = mesma_cidade ENTAO prioridade = baixa
+SE faixa_prazo = medio E faixa_distancia = mesmo_estado ENTAO prioridade = baixa
+SE faixa_prazo = medio E faixa_distancia = outro_estado ENTAO prioridade = media
