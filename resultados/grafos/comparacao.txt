@@ -1,0 +1,80 @@
+Grafo de distribuicao de um vendedor
+Vendedor: 6e386f64c84e482f0b9abf960797ee1b
+Origem: sao paulo/SP (vendedor)
+Vertices: 31 (1 vendedor + 30 clientes)
+Arestas nao direcionadas: 465
+
+Peso
+  Unico custo da aresta: prioridade.
+  alta = 1, media = 5, baixa = 12.
+  Do vendedor ate o cliente, o custo e o valor desse cliente.
+  Entre dois clientes, o custo e o menor dos dois valores.
+  Custo menor significa entrega mais urgente.
+
+Busca em largura (fila, sem olhar peso)
+  Operacoes: 992 {'enfileiramentos': 31, 'desenfileiramentos': 31, 'arestas_inspecionadas': 930}
+  Nivel 0: 1 vertice(s)
+  Nivel 1: 30 vertice(s)
+
+Busca em profundidade (recursao, sem olhar peso)
+  Operacoes: 961 {'chamadas_recursivas': 31, 'arestas_inspecionadas': 930}
+  Ordem de visitacao:
+    1. sao paulo/SP (vendedor)
+    2. itanhandu/MG (media)
+    3. bom despacho/MG (media)
+    4. barra de santo antonio/AL (media)
+    5. sao paulo/SP (media)
+    6. rio de janeiro/RJ (baixa)
+    7. sao jose do rio preto/SP (baixa)
+    8. feira de santana/BA (baixa)
+    9. criciuma/SC (media)
+    10. arapongas/PR (media)
+    11. fortaleza/CE (baixa)
+    12. mairipora/SP (alta)
+    13. mogi das cruzes/SP (alta)
+    14. ipua/SP (alta)
+    15. araxa/MG (media)
+    16. adamantina/SP (baixa)
+    17. salvador/BA (media)
+    18. bom jardim/PE (baixa)
+    19. colatina/ES (media)
+    20. goiania/GO (media)
+    21. sao luis/MA (media)
+    22. belo horizonte/MG (alta)
+    23. jandira/SP (alta)
+    24. presidente prudente/SP (baixa)
+    25. sao paulo/SP (media)
+    26. belem/PA (baixa)
+    27. abaetetuba/PA (baixa)
+    28. maceio/AL (media)
+    29. joao pessoa/PB (baixa)
+    30. sao paulo/SP (media)
+    31. sao paulo/SP (media)
+
+Dijkstra (menor custo de prioridade)
+  Operacoes: 1922 {'selecoes_de_minimo': 31, 'comparacoes_de_minimo': 961, 'relaxamentos': 930}
+
+Cliente usado na comparacao: rio de janeiro/RJ (baixa)
+
+Caminho da BFS (menos arestas)
+  paradas: 1
+  custo de prioridade: 12
+  percurso: sao paulo/SP (vendedor) -> rio de janeiro/RJ (baixa)
+
+Caminho da DFS (ramo percorrido primeiro)
+  paradas: 5
+  custo de prioridade: 25
+  percurso: sao paulo/SP (vendedor) -> itanhandu/MG (media) -> bom despacho/MG (media) -> barra de santo antonio/AL (media) -> sao paulo/SP (media) -> rio de janeiro/RJ (baixa)
+
+Caminho do Dijkstra (menor prioridade)
+  paradas: 2
+  custo de prioridade: 2
+  percurso: sao paulo/SP (vendedor) -> mairipora/SP (alta) -> rio de janeiro/RJ (baixa)
+
+  Custo acumulado: 2
+
+Leitura
+  BFS e DFS nao usam o peso. A BFS segue a aresta direta.
+  A DFS desce o primeiro ramo, e o caminho fica longo.
+  O Dijkstra soma a prioridade e desvia por uma entrega alta
+  quando isso custa menos do que ir direto a uma entrega baixa.
