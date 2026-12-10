@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+node_modules/
+app/frontend/dist/
+.DS_Store

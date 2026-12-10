@@ -1,0 +1,111 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif;
+    --font-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: #111214;
+    color: #f5f5f7;
+    color-scheme: dark;
+  }
+}
+
+/* ==========================================================================
+   Superfícies macOS Dark — contenção de vidro, bordas finas e contraste limpo
+   ========================================================================== */
+
+.ambient-backdrop {
+  background-color: #111214;
+}
+
+.ambient-grid {
+  display: none;
+}
+
+.glass-panel {
+  position: relative;
+  background: #18191c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+.glass-card-hover {
+  position: relative;
+  background: #1a1c20;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.glass-card-hover:hover {
+  background: #1f2126;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.glass-grain {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-card-hover {
+    transition: none;
+  }
+}
+
+/* Leaflet dark styling adjustments */
+.leaflet-container {
+  background: #141518 !important;
+  font-family: var(--font-sans) !important;
+}
+
+.leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(195deg) brightness(86%) contrast(94%) saturate(75%);
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: rgba(24, 25, 28, 0.96) !important;
+  color: #f5f5f7 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36) !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(17, 18, 20, 0.78) !important;
+  color: rgba(152, 152, 159, 0.75) !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #64b5ff !important;
+}
+
+/* Scrollbar sutil */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
