@@ -3,12 +3,14 @@ import { useMemo } from 'react'
 import {
   formatarCidade,
   type RotaBuscasResponse,
+  type RotaOtimizadaResponse,
   type VerticeGrafo,
 } from '@/lib/api'
 import type { ModoVisualizacaoRota } from './RotaMapa'
 
 interface GrafoVisualProps {
   dados: RotaBuscasResponse
+  rotaOtimizada?: RotaOtimizadaResponse | null
   modo: ModoVisualizacaoRota
   verticeSelecionado: string | null
   onSelecionarVertice?: (idVertice: string) => void
@@ -22,14 +24,21 @@ const COR_NO: Record<string, string> = {
 }
 
 const COR_ARESTA_MODO: Record<ModoVisualizacaoRota, string> = {
-  sequencial: '#38bdf8',
+  otimizada: '#e879f9',
   dijkstra: '#a78bfa',
   bfs: '#34d399',
   dfs: '#fbbf24',
 }
 
+const ORDEM_PRIO: Record<string, number> = {
+  alta: 0,
+  media: 1,
+  baixa: 2,
+}
+
 export function GrafoVisual({
   dados,
+  rotaOtimizada,
   modo,
   verticeSelecionado,
   onSelecionarVertice,
@@ -40,18 +49,29 @@ export function GrafoVisual({
   const cy = height / 2
 
   const caminhoAtivo = useMemo(() => {
-    if (modo === 'sequencial') {
-      return dados.rota_sequencial.map((p) => p.id_vertice)
+    if (modo === 'otimizada') {
+      return rotaOtimizada ? rotaOtimizada.caminho : []
     }
     return dados.comparacao_buscas[modo].caminho
-  }, [dados, modo])
+  }, [dados, rotaOtimizada, modo])
 
-  // Posiciona o vendedor no centro e os clientes ao redor na ordem da rota
+  // Posiciona o vendedor no centro e os clientes ao redor (seguindo a Rota Otimizada se ja calculada)
   const posicoes = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>()
+    const ordemOpt = new Map<string, number>(
+      (rotaOtimizada?.rota_otimizada ?? []).map((p) => [p.id_vertice, p.ordem]),
+    )
     const clientes = dados.vertices
       .filter((v) => v.tipo === 'cliente')
-      .sort((a, b) => a.ordem_rota - b.ordem_rota)
+      .sort((a, b) => {
+        const oa = ordemOpt.get(a.id_vertice)
+        const ob = ordemOpt.get(b.id_vertice)
+        if (oa !== undefined && ob !== undefined) return oa - ob
+        const pa = ORDEM_PRIO[a.prioridade] ?? 3
+        const pb = ORDEM_PRIO[b.prioridade] ?? 3
+        if (pa !== pb) return pa - pb
+        return a.cidade.localeCompare(b.cidade)
+      })
 
     map.set(dados.origem, { x: cx, y: cy })
 
@@ -68,7 +88,7 @@ export function GrafoVisual({
       })
     })
     return map
-  }, [dados, cx, cy])
+  }, [dados, rotaOtimizada, cx, cy])
 
   const mapaVertices = useMemo(
     () => new Map<string, VerticeGrafo>(dados.vertices.map((v) => [v.id_vertice, v])),
@@ -76,7 +96,19 @@ export function GrafoVisual({
   )
 
   const paresAtivos = useMemo(() => {
-    const lista: { de: string; para: string; custo: number }[] = []
+    const lista: { de: string; para: string; rotulo: string }[] = []
+    if (modo === 'otimizada' && rotaOtimizada) {
+      for (let i = 1; i < rotaOtimizada.rota_otimizada.length; i++) {
+        const prev = rotaOtimizada.rota_otimizada[i - 1]
+        const curr = rotaOtimizada.rota_otimizada[i]
+        lista.push({
+          de: prev.id_vertice,
+          para: curr.id_vertice,
+          rotulo: `${Math.round(curr.distancia_trecho_km)}km`,
+        })
+      }
+      return lista
+    }
     const custoPorPar = new Map<string, number>()
     dados.arestas.forEach((a) => {
       custoPorPar.set(`${a.origem}|${a.destino}`, a.custo)
@@ -88,11 +120,11 @@ export function GrafoVisual({
       lista.push({
         de,
         para,
-        custo: custoPorPar.get(`${de}|${para}`) ?? 1,
+        rotulo: `w=${custoPorPar.get(`${de}|${para}`) ?? 1}`,
       })
     }
     return lista
-  }, [caminhoAtivo, dados.arestas])
+  }, [caminhoAtivo, dados.arestas, modo, rotaOtimizada])
 
   const ordemNoCaminho = useMemo(() => {
     const m = new Map<string, number>()
@@ -143,7 +175,7 @@ export function GrafoVisual({
           )
         })}
 
-        {/* Arestas do caminho ativo (com peso da aresta e direcao) */}
+        {/* Arestas do caminho ativo */}
         {paresAtivos.map((par, idx) => {
           const p1 = posicoes.get(par.de)
           const p2 = posicoes.get(par.para)
@@ -174,9 +206,9 @@ export function GrafoVisual({
               />
               <g transform={`translate(${mx}, ${my})`}>
                 <rect
-                  x={-13}
+                  x={modo === 'otimizada' ? -21 : -13}
                   y={-9}
-                  width={26}
+                  width={modo === 'otimizada' ? 42 : 26}
                   height={18}
                   rx={9}
                   fill="#0b1222"
@@ -188,11 +220,11 @@ export function GrafoVisual({
                   textAnchor="middle"
                   dy="0.35em"
                   fill="#f8fafc"
-                  fontSize="9.5"
+                  fontSize="9"
                   fontFamily="JetBrains Mono, monospace"
                   fontWeight={600}
                 >
-                  w={par.custo}
+                  {par.rotulo}
                 </text>
               </g>
             </g>
@@ -204,19 +236,19 @@ export function GrafoVisual({
           const pos = posicoes.get(v.id_vertice)
           if (!pos) return null
           const isOrigem = v.tipo === 'vendedor'
-          const ativo = ordemNoCaminho.has(v.id_vertice)
+          const ativo =
+            modo === 'otimizada' && !rotaOtimizada ? true : ordemNoCaminho.has(v.id_vertice)
           const selecionado =
             v.id_vertice === verticeSelecionado ||
-            (modo !== 'sequencial' && v.id_vertice === dados.comparacao_buscas.destino)
+            (modo === 'otimizada' && rotaOtimizada?.ultima_parada === v.id_vertice) ||
+            (modo !== 'otimizada' && v.id_vertice === dados.comparacao_buscas.destino)
           const cor = COR_NO[v.prioridade] ?? '#38bdf8'
           const raio = isOrigem ? 20 : selecionado ? 17 : 14
           const rotuloNumero = isOrigem
             ? 'CD'
-            : modo === 'sequencial'
-              ? String(v.ordem_rota)
-              : ativo
-                ? String(ordemNoCaminho.get(v.id_vertice))
-                : '·'
+            : ordemNoCaminho.has(v.id_vertice)
+              ? String(ordemNoCaminho.get(v.id_vertice))
+              : '·'
 
           const labelY = pos.y >= cy ? pos.y + raio + 13 : pos.y - raio - 7
 
@@ -277,8 +309,11 @@ export function GrafoVisual({
       {/* Info de interacao */}
       <div className="pointer-events-none absolute top-3 left-3 rounded-xl border border-white/12 bg-slate-950/75 px-3 py-1.5 text-[11px] text-zinc-300 backdrop-blur-md">
         <span>
-          {dados.resumo_grafo.total_vertices} vértices · {dados.resumo_grafo.total_arestas} arestas
-          ponderadas
+          {modo === 'otimizada' && rotaOtimizada
+            ? `Rota otimizada · ${rotaOtimizada.total_pedidos} pedidos`
+            : modo !== 'otimizada'
+              ? `Comparativo didático: ${modo.toUpperCase()} (pesos 1/5/12)`
+              : `${dados.resumo_grafo.total_vertices} vértices · ${dados.resumo_grafo.total_arestas} arestas`}
         </span>
       </div>
 

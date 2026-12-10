@@ -205,6 +205,28 @@ def criar_handler(store: LogisticLabStore):
                     self._enviar_json(HTTPStatus.OK, resultado)
                     return
 
+                if rota == "/api/grafos/rota-otimizada":
+                    resultado = store.calcular_rota_otimizada(
+                        id_vendedor=str(body.get("id_vendedor", "")),
+                        pedidos_entrada=list(body.get("pedidos", [])),
+                    )
+                    self._enviar_json(HTTPStatus.OK, resultado)
+                    return
+
+                if rota == "/api/laboratorio/recalcular-ordenacao":
+                    resultado = store.recalcular_experimentos_ordenacao(
+                        cenario=str(body.get("cenario", "aleatorio")),
+                    )
+                    self._enviar_json(HTTPStatus.OK, resultado)
+                    return
+
+                if rota == "/api/laboratorio/benchmark-grafo":
+                    resultado = store.executar_benchmark_grafo(
+                        quantidade_pedidos=int(body.get("quantidade_pedidos", 200)),
+                    )
+                    self._enviar_json(HTTPStatus.OK, resultado)
+                    return
+
                 self._enviar_json(
                     HTTPStatus.NOT_FOUND, {"erro": f"Rota nao encontrada: {rota}"}
                 )

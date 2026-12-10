@@ -3,14 +3,17 @@ import { useEffect, useRef } from 'react'
 
 import {
   formatarCidade,
+  formatarNumero,
   type RotaBuscasResponse,
+  type RotaOtimizadaResponse,
   type VerticeGrafo,
 } from '@/lib/api'
 
-export type ModoVisualizacaoRota = 'sequencial' | 'dijkstra' | 'bfs' | 'dfs'
+export type ModoVisualizacaoRota = 'otimizada' | 'dijkstra' | 'bfs' | 'dfs'
 
 interface RotaMapaProps {
   dados: RotaBuscasResponse
+  rotaOtimizada?: RotaOtimizadaResponse | null
   modo: ModoVisualizacaoRota
   verticeSelecionado: string | null
   onSelecionarVertice?: (idVertice: string) => void
@@ -24,7 +27,7 @@ const COR_PRIORIDADE: Record<string, string> = {
 }
 
 const COR_LINHA_MODO: Record<ModoVisualizacaoRota, string> = {
-  sequencial: '#38bdf8',
+  otimizada: '#e879f9',
   dijkstra: '#a78bfa',
   bfs: '#34d399',
   dfs: '#fbbf24',
@@ -71,6 +74,7 @@ function criarIconeVertice(
 
 export function RotaMapa({
   dados,
+  rotaOtimizada,
   modo,
   verticeSelecionado,
   onSelecionarVertice,
@@ -114,20 +118,23 @@ export function RotaMapa({
       dados.vertices.map((v) => [v.id_vertice, v]),
     )
 
-    // Determina a sequencia de vertices do caminho ativo
-    let caminhoAtivo: string[] = []
-    if (modo === 'sequencial') {
-      caminhoAtivo = dados.rota_sequencial.map((p) => p.id_vertice)
-    } else {
-      caminhoAtivo = dados.comparacao_buscas[modo].caminho
-    }
+    const caminhoAtivo: string[] =
+      modo === 'otimizada'
+        ? rotaOtimizada
+          ? rotaOtimizada.caminho
+          : []
+        : dados.comparacao_buscas[modo].caminho
+
+    const paradaOtimizadaPorVertice = new Map(
+      (rotaOtimizada?.rota_otimizada ?? []).map((p) => [p.id_vertice, p]),
+    )
 
     const ordemNoCaminho = new Map<string, number>()
     caminhoAtivo.forEach((vid, idx) => {
       ordemNoCaminho.set(vid, idx)
     })
 
-    // Desenha arestas secundarias bem sutis (estrutura do grafo) quando houver poucos nos
+    // Desenha arestas secundarias sutis (estrutura do grafo) quando houver poucos nos
     if (dados.vertices.length <= 16) {
       dados.arestas.forEach((aresta) => {
         const a = mapaVertices.get(aresta.origem)
@@ -147,7 +154,7 @@ export function RotaMapa({
       })
     }
 
-    // Desenha a rota/caminho destacado com linha dupla (glow + traço principal)
+    // Desenha o caminho destacado (Rota Otimizada ou pre-visualizacao didatica BFS/DFS/Dijkstra)
     const pontosLinha: [number, number][] = caminhoAtivo
       .map((vid) => mapaVertices.get(vid))
       .filter((v): v is VerticeGrafo => Boolean(v))
@@ -166,44 +173,50 @@ export function RotaMapa({
         color: corLinha,
         weight: 3,
         opacity: 0.95,
-        dashArray: modo === 'sequencial' ? undefined : '8 6',
+        dashArray: modo === 'otimizada' ? undefined : '8 6',
       }).addTo(group)
     }
 
-    // Adiciona marcadores numerados para cada vertice
     const boundsPoints: [number, number][] = []
     dados.vertices.forEach((v) => {
       boundsPoints.push([v.lat, v.lon])
-      const ativo = ordemNoCaminho.has(v.id_vertice)
+      const ativo =
+        modo === 'otimizada' && !rotaOtimizada ? true : ordemNoCaminho.has(v.id_vertice)
       const numero =
         v.tipo === 'vendedor'
           ? 'CD'
-          : modo === 'sequencial'
-            ? v.ordem_rota
-            : ativo
-              ? ordemNoCaminho.get(v.id_vertice)!
-              : '·'
+          : ordemNoCaminho.has(v.id_vertice)
+            ? ordemNoCaminho.get(v.id_vertice)!
+            : '·'
 
       const destacado =
         v.id_vertice === verticeSelecionado ||
-        (modo !== 'sequencial' && v.id_vertice === dados.comparacao_buscas.destino)
+        (modo === 'otimizada' && rotaOtimizada?.ultima_parada === v.id_vertice) ||
+        (modo !== 'otimizada' && v.id_vertice === dados.comparacao_buscas.destino)
 
       const marker = L.marker([v.lat, v.lon], {
         icon: criarIconeVertice(v, numero, destacado, ativo),
         zIndexOffset: v.tipo === 'vendedor' ? 1000 : ativo ? 500 : 100,
       })
 
+      const paradaOpt = paradaOtimizadaPorVertice.get(v.id_vertice)
       const titulo =
         v.tipo === 'vendedor'
           ? `Origem (Vendedor) — ${formatarCidade(v.cidade, v.estado)}`
-          : `Ponto #${v.ordem_rota} — ${formatarCidade(v.cidade, v.estado)}`
+          : modo === 'otimizada' && paradaOpt
+            ? `Parada #${paradaOpt.ordem}${paradaOpt.id_vertice === rotaOtimizada?.ultima_parada ? ' (Última parada)' : ''} — ${formatarCidade(v.cidade, v.estado)}`
+            : `${formatarCidade(v.cidade, v.estado)}`
 
       const detalhes =
         v.tipo === 'vendedor'
           ? `ID: ${v.id_referencia.slice(0, 12)}…`
-          : `Prioridade: <strong>${v.prioridade.toUpperCase()}</strong> (peso ${v.peso_prioridade})<br/>Pedido: ${v.id_pedido?.slice(0, 12)}…`
+          : modo === 'otimizada' && paradaOpt
+            ? `Prioridade: <strong>${v.prioridade.toUpperCase()}</strong> (urgência ${paradaOpt.urgencia})<br/>Trecho: +${formatarNumero(paradaOpt.distancia_trecho_km)} km · acum. ${formatarNumero(paradaOpt.distancia_acumulada_km)} km<br/>Espera ponderada: ${formatarNumero(paradaOpt.espera_ponderada_pedido)}<br/>Pedido: ${v.id_pedido?.slice(0, 12)}…`
+            : `Prioridade: <strong>${v.prioridade.toUpperCase()}</strong> (peso didático ${v.peso_prioridade})<br/>Pedido: ${v.id_pedido?.slice(0, 12)}…`
 
-      marker.bindPopup(`<div style="font-size:12px;line-height:1.5"><strong>${titulo}</strong><br/>${detalhes}</div>`)
+      marker.bindPopup(
+        `<div style="font-size:12px;line-height:1.5"><strong>${titulo}</strong><br/>${detalhes}</div>`,
+      )
       marker.on('click', () => {
         onSelecionarVertice?.(v.id_vertice)
       })
@@ -216,7 +229,7 @@ export function RotaMapa({
         maxZoom: 11,
       })
     }
-  }, [dados, modo, verticeSelecionado, onSelecionarVertice])
+  }, [dados, rotaOtimizada, modo, verticeSelecionado, onSelecionarVertice])
 
   return (
     <div className="relative h-[400px] w-full overflow-hidden rounded-2xl border border-white/12 bg-[#080d18]">
@@ -227,15 +240,31 @@ export function RotaMapa({
         <span className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-full bg-sky-400" /> CD Origem
         </span>
-        <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full bg-rose-400" /> Alta (1)
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full bg-amber-400" /> Média (5)
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full bg-emerald-400" /> Baixa (12)
-        </span>
+        {modo === 'otimizada' ? (
+          <>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-rose-400" /> Alta (u=3)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-amber-400" /> Média (u=2)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-emerald-400" /> Baixa (u=1)
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-rose-400" /> Alta (1)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-amber-400" /> Média (5)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-emerald-400" /> Baixa (12)
+            </span>
+          </>
+        )}
       </div>
     </div>
   )

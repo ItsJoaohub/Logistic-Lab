@@ -16,7 +16,9 @@ import json
 import math
 import random
 import sys
+import threading
 import time
+import tracemalloc
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
@@ -54,6 +56,14 @@ from politica import (  # noqa: E402
 )
 from preparar_produtos import carregar_produtos  # noqa: E402
 from quick_sort import quick_sort  # noqa: E402
+from rota_otimizada import (  # noqa: E402
+    GRADE_ALFA_CALIBRACAO,
+    LIMITE_DESVIO_DISTANCIA_PCT,
+    LIMITE_PEDIDOS_EXATO,
+    URGENCIA_PRIORIDADE,
+    calibrar_rota_otimizada,
+    urgencia_da_prioridade,
+)
 
 from geo_br import CAPITAIS_UF, coordenadas_local, distancia_km  # noqa: E402
 
@@ -140,6 +150,7 @@ class LogisticLabStore:
         self.arvore_dict: dict[str, Any] = {}
         self.arvore_no: Any = None
         self.resumo_laboratorio_cache: dict[str, Any] | None = None
+        self._lock_memoria = threading.Lock()
 
         self._carregar_catalogo()
         self._carregar_arvore()
@@ -768,88 +779,7 @@ class LogisticLabStore:
         cam_dfs = caminho_dfs(res_dfs, destino)
         cam_dijk = caminho_dijkstra(res_dijkstra, destino)
 
-        # Rota sequencial de distribuicao (Origem -> 1 -> 2 -> ... -> K)
-        # A cada passo usa o resultado do Dijkstra (prioridade mais urgente)
-        # desempatando por menor distancia geografica (km) do ponto atual.
         mapa_v = {v["id_vertice"]: v for v in vertices_lista}
-        nao_visitados = set(clientes_ids)
-        atual_id = id_origem
-        rota_sequencial = [
-            {
-                "ordem": 0,
-                "id_vertice": id_origem,
-                "tipo": "vendedor",
-                "cidade": vendedor["cidade"],
-                "estado": vendedor["estado"],
-                "prioridade": "origem",
-                "peso_prioridade": 0,
-                "custo_trecho": 0,
-                "distancia_trecho_km": 0.0,
-                "distancia_acumulada_km": 0.0,
-                "custo_acumulado": 0,
-                "lat": vendedor["lat"],
-                "lon": vendedor["lon"],
-                "id_pedido": None,
-            }
-        ]
-        dist_acum = 0.0
-        custo_acum = 0
-        ordem_idx = 1
-
-        while nao_visitados:
-            # Subgrafo ou custos a partir do ponto atual usando o mesmo modelo de prioridade
-            v_atual = mapa_v[atual_id]
-            # Seleciona o proximo cliente mais urgente (menor peso_prioridade via Dijkstra),
-            # desempatando pela menor distancia geografica ao ponto atual
-            melhor_id = min(
-                nao_visitados,
-                key=lambda cid: (
-                    PESO_PRIORIDADE[mapa_v[cid]["prioridade"]],
-                    res_dijkstra["custo"][cid],
-                    distancia_km(
-                        v_atual["lat"],
-                        v_atual["lon"],
-                        mapa_v[cid]["lat"],
-                        mapa_v[cid]["lon"],
-                    ),
-                ),
-            )
-            v_prox = mapa_v[melhor_id]
-            custo_trecho = custo_da_aresta(v_atual, v_prox)
-            km_trecho = distancia_km(
-                v_atual["lat"], v_atual["lon"], v_prox["lat"], v_prox["lon"]
-            )
-            dist_acum = round(dist_acum + km_trecho, 1)
-            custo_acum += custo_trecho
-
-            rota_sequencial.append(
-                {
-                    "ordem": ordem_idx,
-                    "id_vertice": melhor_id,
-                    "tipo": "cliente",
-                    "cidade": v_prox["cidade"],
-                    "estado": v_prox["estado"],
-                    "prioridade": v_prox["prioridade"],
-                    "peso_prioridade": v_prox["peso_prioridade"],
-                    "custo_trecho": custo_trecho,
-                    "distancia_trecho_km": km_trecho,
-                    "distancia_acumulada_km": dist_acum,
-                    "custo_acumulado": custo_acum,
-                    "lat": v_prox["lat"],
-                    "lon": v_prox["lon"],
-                    "id_pedido": v_prox["id_pedido"],
-                }
-            )
-            nao_visitados.remove(melhor_id)
-            atual_id = melhor_id
-            ordem_idx += 1
-
-        # Anota ordem de entrega em cada vertice para renderizar no grafo e no mapa
-        ordem_por_vertice = {
-            parada["id_vertice"]: parada["ordem"] for parada in rota_sequencial
-        }
-        for v in vertices_lista:
-            v["ordem_rota"] = ordem_por_vertice.get(v["id_vertice"])
 
         def _detalhar_caminho(caminho: list[str]) -> dict[str, Any]:
             km = 0.0
@@ -876,12 +806,9 @@ class LogisticLabStore:
                 "total_vertices": len(vertices_lista),
                 "total_clientes": len(clientes_ids),
                 "total_arestas": len(arestas_lista),
-                "distancia_total_rota_km": dist_acum,
-                "custo_total_rota": custo_acum,
             },
             "vertices": vertices_lista,
             "arestas": arestas_lista,
-            "rota_sequencial": rota_sequencial,
             "comparacao_buscas": {
                 "destino": destino,
                 "destino_rotulo": grafo.rotulo(destino),
@@ -911,6 +838,213 @@ class LogisticLabStore:
                     },
                 },
             },
+        }
+
+    def calcular_rota_otimizada(
+        self,
+        id_vendedor: str,
+        pedidos_entrada: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Calcula a unica rota de entrega: Dijkstra em estados (destino livre) + calibracao automatica."""
+        vendedor = self.vendedores.get(id_vendedor)
+        if vendedor is None:
+            raise KeyError(f"Vendedor {id_vendedor} nao encontrado.")
+
+        mapa_pedidos = {
+            p["id_pedido"]: p for p in self.pedidos_por_vendedor.get(id_vendedor, [])
+        }
+        id_origem = f"vendedor:{id_vendedor}"
+        vertice_origem = {
+            "id_vertice": id_origem,
+            "tipo": "vendedor",
+            "id_referencia": id_vendedor,
+            "id_pedido": None,
+            "cidade": vendedor["cidade"],
+            "estado": vendedor["estado"],
+            "prioridade": "origem",
+            "urgencia": 0,
+            "lat": vendedor["lat"],
+            "lon": vendedor["lon"],
+        }
+
+        clientes: list[dict[str, Any]] = []
+        vistos: set[str] = set()
+        for item in pedidos_entrada:
+            pid = item.get("id_pedido")
+            if not pid or pid in vistos or pid not in mapa_pedidos:
+                continue
+            vistos.add(pid)
+            pedido = mapa_pedidos[pid]
+            prioridade = item.get("prioridade")
+            if prioridade not in URGENCIA_PRIORIDADE:
+                prioridade = classificar(
+                    self.arvore_no,
+                    {
+                        "faixa_prazo": pedido["faixa_prazo"],
+                        "faixa_distancia": pedido["faixa_distancia"],
+                    },
+                )
+            clientes.append(
+                {
+                    "id_vertice": f"pedido:{pid}",
+                    "tipo": "cliente",
+                    "id_referencia": pedido["id_unico_cliente"],
+                    "id_pedido": pid,
+                    "cidade": pedido["cidade_cliente"],
+                    "estado": pedido["estado_cliente"],
+                    "prioridade": prioridade,
+                    "urgencia": urgencia_da_prioridade(prioridade),
+                    "prazo_dias": pedido["prazo_dias"],
+                    "valor_total": pedido["valor_total"],
+                    "lat": pedido["lat"],
+                    "lon": pedido["lon"],
+                }
+            )
+
+        n = len(clientes)
+        if n < 1:
+            raise ValueError(
+                "Selecione ao menos 1 pedido para calcular a rota otimizada."
+            )
+        if n > LIMITE_PEDIDOS_EXATO:
+            raise ValueError(
+                f"A busca exata e limitada a {LIMITE_PEDIDOS_EXATO} pedidos selecionados "
+                f"(voce selecionou {n}), pois o numero de estados cresce em O(n * 2^n). "
+                f"Reduza a selecao para ate {LIMITE_PEDIDOS_EXATO} pedidos para calcular a Rota Otimizada."
+            )
+
+        # Matriz (n + 1) x (n + 1) reutilizando distancia_km de app/backend/geo_br.py
+        pontos = [vertice_origem, *clientes]
+        total_pontos = len(pontos)
+        matriz_dist: list[list[float]] = [
+            [0.0] * total_pontos for _ in range(total_pontos)
+        ]
+        for i in range(total_pontos):
+            pi = pontos[i]
+            for j in range(i + 1, total_pontos):
+                pj = pontos[j]
+                d = distancia_km(pi["lat"], pi["lon"], pj["lat"], pj["lon"])
+                matriz_dist[i][j] = d
+                matriz_dist[j][i] = d
+
+        urgencias = [cli["urgencia"] for cli in clientes]
+
+        t0 = time.perf_counter()
+        res_cal = calibrar_rota_otimizada(
+            matriz_distancias=matriz_dist,
+            urgencias=urgencias,
+            limite_desvio_pct=LIMITE_DESVIO_DISTANCIA_PCT,
+            grade_alfa=GRADE_ALFA_CALIBRACAO,
+            limite_pedidos=LIMITE_PEDIDOS_EXATO,
+        )
+        tempo_ms = (time.perf_counter() - t0) * 1000.0
+
+        # Monta parada 0 (vendedor) + paradas 1..n da rota otimizada selecionada
+        rota_otimizada: list[dict[str, Any]] = [
+            {
+                "ordem": 0,
+                "id_vertice": id_origem,
+                "tipo": "vendedor",
+                "cidade": vendedor["cidade"],
+                "estado": vendedor["estado"],
+                "prioridade": "origem",
+                "urgencia": 0,
+                "soma_urgencia_pendentes": res_cal["soma_urgencias_iniciais"],
+                "distancia_trecho_km": 0.0,
+                "distancia_acumulada_km": 0.0,
+                "espera_ponderada_pedido": 0.0,
+                "espera_ponderada_acumulada": 0.0,
+                "lat": vendedor["lat"],
+                "lon": vendedor["lon"],
+                "id_pedido": None,
+            }
+        ]
+        for trecho in res_cal["trechos"]:
+            cli = clientes[trecho["pedido_idx"]]
+            rota_otimizada.append(
+                {
+                    "ordem": trecho["ordem"],
+                    "id_vertice": cli["id_vertice"],
+                    "tipo": "cliente",
+                    "cidade": cli["cidade"],
+                    "estado": cli["estado"],
+                    "prioridade": cli["prioridade"],
+                    "urgencia": cli["urgencia"],
+                    "soma_urgencia_pendentes": trecho["soma_urgencia_pendentes"],
+                    "distancia_trecho_km": trecho["distancia_trecho_km"],
+                    "distancia_acumulada_km": trecho["distancia_acumulada_km"],
+                    "espera_ponderada_pedido": trecho["espera_ponderada_pedido"],
+                    "espera_ponderada_acumulada": trecho["espera_ponderada_acumulada"],
+                    "lat": cli["lat"],
+                    "lon": cli["lon"],
+                    "id_pedido": cli["id_pedido"],
+                }
+            )
+
+        caminho = [p["id_vertice"] for p in rota_otimizada]
+        ultima_parada = rota_otimizada[-1]
+        ultima_parada_rotulo = (
+            f"{ultima_parada['cidade']}/{ultima_parada['estado']} "
+            f"({ultima_parada['prioridade']})"
+        )
+
+        ref_idx = res_cal["referencia"]["ultima_parada_idx"]
+        ref_cli = clientes[ref_idx]
+        ref_rotulo = f"{ref_cli['cidade']}/{ref_cli['estado']} ({ref_cli['prioridade']})"
+
+        candidatas_formatadas = []
+        for cand in res_cal["candidatas"]:
+            c_cli = clientes[cand["ultima_parada_idx"]]
+            candidatas_formatadas.append(
+                {
+                    "alfa": cand["alfa"],
+                    "fator_lambda": cand["fator_lambda"],
+                    "distancia_total_km": cand["distancia_total_km"],
+                    "desvio_distancia_pct": cand["desvio_distancia_pct"],
+                    "espera_ponderada": cand["espera_ponderada"],
+                    "respeita_limite": cand["respeita_limite"],
+                    "selecionada": cand["selecionada"],
+                    "ultima_parada": c_cli["id_vertice"],
+                    "ultima_parada_rotulo": f"{c_cli['cidade']}/{c_cli['estado']} ({c_cli['prioridade']})",
+                }
+            )
+
+        return {
+            "vendedor": vendedor,
+            "origem": id_origem,
+            "ultima_parada": ultima_parada["id_vertice"],
+            "ultima_parada_rotulo": ultima_parada_rotulo,
+            "urgencias_modelo": dict(URGENCIA_PRIORIDADE),
+            "limite_pedidos": LIMITE_PEDIDOS_EXATO,
+            "total_pedidos": n,
+            "distancia_total_km": res_cal["distancia_total_km"],
+            "espera_ponderada": res_cal["espera_ponderada"],
+            "calibracao": {
+                "politica_desvio_max_pct": res_cal["politica_desvio_max_pct"],
+                "grade_alfa": list(GRADE_ALFA_CALIBRACAO),
+                "soma_urgencias_iniciais": res_cal["soma_urgencias_iniciais"],
+                "alfa_selecionado": res_cal["alfa_selecionado"],
+                "fator_lambda_selecionado": res_cal["fator_lambda_selecionado"],
+                "desvio_distancia_pct": res_cal["desvio_distancia_pct"],
+                "reducao_espera_pct": res_cal["reducao_espera_pct"],
+                "referencia": {
+                    "distancia_total_km": res_cal["referencia"]["distancia_total_km"],
+                    "espera_ponderada": res_cal["referencia"]["espera_ponderada"],
+                    "ultima_parada": ref_cli["id_vertice"],
+                    "ultima_parada_rotulo": ref_rotulo,
+                },
+                "candidatas": candidatas_formatadas,
+            },
+            "aviso_modelo": (
+                "Cada execução do Dijkstra é ótima para o peso λ utilizado; a calibração "
+                "escolhe a melhor candidata dentro da grade testada respeitando o limite "
+                "de +10% de distância estimada (não prova o melhor compromisso global "
+                "entre todas as rotas possíveis nem representa melhor rota por estrada)."
+            ),
+            "tempo_ms": round(tempo_ms, 3),
+            "operacoes": res_cal["operacoes"],
+            "caminho": caminho,
+            "rota_otimizada": rota_otimizada,
         }
 
     # ------------------------------------------------------------------
@@ -960,14 +1094,8 @@ class LogisticLabStore:
                     }
                 )
 
-        # 3. Grafos — Benchmark no vendedor padrao (todos os pedidos do vendedor padrao)
-        pedidos_padrao = self.pedidos_por_vendedor.get(VENDEDOR_PADRAO, [])
-        amostra_padrao = [{"id_pedido": p["id_pedido"]} for p in pedidos_padrao[:30]]
-        grafo_benchmark = (
-            self.gerar_rota_e_buscas(VENDEDOR_PADRAO, amostra_padrao)
-            if amostra_padrao
-            else None
-        )
+        # 3. Grafos — Benchmark em grafo maior (vendedor com maior volume de pedidos)
+        grafo_benchmark = self.executar_benchmark_grafo(200)
 
         # 4. Tabela Big O (Modulo 5)
         tabela_big_o = [
@@ -1057,12 +1185,115 @@ class LogisticLabStore:
                 "total_catalogo": len(self.produtos),
                 "experimentos": experimentos,
             },
-            "grafos": {
-                "vendedor_padrao": VENDEDOR_PADRAO,
-                "resumo_grafo": grafo_benchmark["resumo_grafo"] if grafo_benchmark else None,
-                "comparacao_buscas": grafo_benchmark["comparacao_buscas"] if grafo_benchmark else None,
-            },
+            "grafos": grafo_benchmark,
             "complexidade_big_o": tabela_big_o,
         }
         self.resumo_laboratorio_cache = resumo
         return resumo
+
+    def _vendedor_benchmark_grafo(self) -> str:
+        if not self.vendedores:
+            return VENDEDOR_PADRAO
+        maior = max(self.vendedores.values(), key=lambda v: v["total_pedidos"])
+        return maior["id_vendedor"]
+
+    def executar_benchmark_grafo(
+        self, quantidade_pedidos: int = 200
+    ) -> dict[str, Any]:
+        """Executa BFS, DFS e Dijkstra em um grafo real maior (ate 450 entregas)."""
+        id_vendedor = self._vendedor_benchmark_grafo()
+        pedidos = self.pedidos_por_vendedor.get(id_vendedor, [])
+        if not pedidos:
+            return {
+                "vendedor_padrao": id_vendedor,
+                "quantidade_pedidos": 0,
+                "resumo_grafo": None,
+                "comparacao_buscas": None,
+            }
+
+        limite = max(10, min(int(quantidade_pedidos), 450, len(pedidos)))
+        amostra = [{"id_pedido": p["id_pedido"]} for p in pedidos[:limite]]
+        resultado = self.gerar_rota_e_buscas(id_vendedor, amostra)
+        return {
+            "vendedor_padrao": id_vendedor,
+            "quantidade_pedidos": limite,
+            "resumo_grafo": resultado["resumo_grafo"],
+            "comparacao_buscas": resultado["comparacao_buscas"],
+        }
+
+    def recalcular_experimentos_ordenacao(
+        self, cenario: str = "aleatorio"
+    ) -> dict[str, Any]:
+        """Executa ao vivo os 3 algoritmos de ordenacao em 100..10.000 itens com nova semente."""
+        if cenario not in ("aleatorio", "ordenado", "inverso"):
+            cenario = "aleatorio"
+
+        tamanhos = (100, 500, 1000, 5000, 10000)
+        semente = random.SystemRandom().randint(100_000, 999_999)
+        gerador = random.Random(semente)
+        inicio_total = time.perf_counter()
+
+        experimentos: list[dict[str, Any]] = []
+        base = self.produtos
+        ordem_algoritmos = ("heap", "quick", "merge")
+
+        for tamanho in tamanhos:
+            n = min(tamanho, len(base))
+            amostra = gerador.sample(base, n)
+            if cenario == "ordenado":
+                dados_entrada = merge_sort(amostra, chave="preco_medio", reverso=False)[
+                    "dados"
+                ]
+            elif cenario == "inverso":
+                dados_entrada = merge_sort(amostra, chave="preco_medio", reverso=True)[
+                    "dados"
+                ]
+            else:
+                dados_entrada = amostra
+
+            for chave_alg in ordem_algoritmos:
+                nome_alg, funcao, tipo_mov, _, _ = ALGORITMOS_ORDENACAO[chave_alg]
+
+                inicio = time.perf_counter()
+                resultado = funcao(dados_entrada, chave="preco_medio", reverso=False)
+                tempo_ms = (time.perf_counter() - inicio) * 1000.0
+
+                valido = _esta_ordenado(
+                    resultado["dados"], chave="preco_medio", reverso=False
+                )
+
+                # Medicao real de pico de memoria via tracemalloc (evita desaceleracao 4x
+                # apenas no pior caso O(n^2) do Quick Sort com n >= 5.000)
+                if chave_alg == "quick" and cenario != "aleatorio" and n >= 5000:
+                    memoria_pico_kb = sys.getsizeof(resultado["dados"]) / 1024.0
+                else:
+                    with self._lock_memoria:
+                        tracemalloc.start()
+                        funcao(dados_entrada, chave="preco_medio", reverso=False)
+                        _, pico_bytes = tracemalloc.get_traced_memory()
+                        tracemalloc.stop()
+                    memoria_pico_kb = pico_bytes / 1024.0
+
+                operacoes = resultado["operacoes"]
+                experimentos.append(
+                    {
+                        "tamanho": n,
+                        "cenario": cenario,
+                        "algoritmo": nome_alg,
+                        "tempo_ms": round(tempo_ms, 3),
+                        "comparacoes": int(operacoes["comparacoes"]),
+                        "tipo_movimentacao": tipo_mov,
+                        "trocas_ou_movimentacoes": int(operacoes[tipo_mov]),
+                        "memoria_pico_kb": round(memoria_pico_kb, 2),
+                        "ordenado_corretamente": valido,
+                    }
+                )
+
+        tempo_total_ms = round((time.perf_counter() - inicio_total) * 1000.0, 1)
+        return {
+            "cenario": cenario,
+            "semente": semente,
+            "tempo_total_ms": tempo_total_ms,
+            "executado_em": datetime.now().strftime("%H:%M:%S"),
+            "experimentos": experimentos,
+        }

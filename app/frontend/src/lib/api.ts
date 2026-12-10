@@ -127,7 +127,6 @@ export interface VerticeGrafo {
   valor_total?: number
   lat: number
   lon: number
-  ordem_rota: number
 }
 
 export interface ArestaGrafo {
@@ -135,23 +134,6 @@ export interface ArestaGrafo {
   destino: string
   custo: number
   distancia_km: number
-}
-
-export interface ParadaRota {
-  ordem: number
-  id_vertice: string
-  tipo: 'vendedor' | 'cliente'
-  cidade: string
-  estado: string
-  prioridade: 'origem' | 'alta' | 'media' | 'baixa'
-  peso_prioridade: number
-  custo_trecho: number
-  distancia_trecho_km: number
-  distancia_acumulada_km: number
-  custo_acumulado: number
-  lat: number
-  lon: number
-  id_pedido: string | null
 }
 
 export interface ResultadoBuscaAlgoritmo {
@@ -176,12 +158,9 @@ export interface RotaBuscasResponse {
     total_vertices: number
     total_clientes: number
     total_arestas: number
-    distancia_total_rota_km: number
-    custo_total_rota: number
   }
   vertices: VerticeGrafo[]
   arestas: ArestaGrafo[]
-  rota_sequencial: ParadaRota[]
   comparacao_buscas: {
     destino: string
     destino_rotulo: string
@@ -189,6 +168,75 @@ export interface RotaBuscasResponse {
     dfs: ResultadoBuscaAlgoritmo
     dijkstra: ResultadoBuscaAlgoritmo
   }
+}
+
+export interface ParadaRotaOtimizada {
+  ordem: number
+  id_vertice: string
+  tipo: 'vendedor' | 'cliente'
+  cidade: string
+  estado: string
+  prioridade: 'origem' | 'alta' | 'media' | 'baixa'
+  urgencia: number
+  soma_urgencia_pendentes: number
+  distancia_trecho_km: number
+  distancia_acumulada_km: number
+  espera_ponderada_pedido: number
+  espera_ponderada_acumulada: number
+  lat: number
+  lon: number
+  id_pedido: string | null
+}
+
+export interface CandidataCalibracao {
+  alfa: number
+  fator_lambda: number
+  distancia_total_km: number
+  desvio_distancia_pct: number
+  espera_ponderada: number
+  respeita_limite: boolean
+  selecionada: boolean
+  ultima_parada: string
+  ultima_parada_rotulo: string
+}
+
+export interface RotaOtimizadaResponse {
+  vendedor: Vendedor
+  origem: string
+  ultima_parada: string
+  ultima_parada_rotulo: string
+  urgencias_modelo: Record<'alta' | 'media' | 'baixa', number>
+  limite_pedidos: number
+  total_pedidos: number
+  distancia_total_km: number
+  espera_ponderada: number
+  calibracao: {
+    politica_desvio_max_pct: number
+    grade_alfa: number[]
+    soma_urgencias_iniciais: number
+    alfa_selecionado: number
+    fator_lambda_selecionado: number
+    desvio_distancia_pct: number
+    reducao_espera_pct: number
+    referencia: {
+      distancia_total_km: number
+      espera_ponderada: number
+      ultima_parada: string
+      ultima_parada_rotulo: string
+    }
+    candidatas: CandidataCalibracao[]
+  }
+  aviso_modelo: string
+  tempo_ms: number
+  operacoes: {
+    execucoes_dijkstra: number
+    estados_retirados: number
+    estados_gerados: number
+    transicoes_avaliadas: number
+    relaxamentos_aceitos: number
+  }
+  caminho: string[]
+  rota_otimizada: ParadaRotaOtimizada[]
 }
 
 export interface NoArvoreID3 {
@@ -235,11 +283,7 @@ export interface ResumoLaboratorio {
     total_catalogo: number
     experimentos: ExperimentoOrdenacao[]
   }
-  grafos: {
-    vendedor_padrao: string
-    resumo_grafo: RotaBuscasResponse['resumo_grafo'] | null
-    comparacao_buscas: RotaBuscasResponse['comparacao_buscas'] | null
-  }
+  grafos: BenchmarkGrafoResponse
   complexidade_big_o: {
     modulo: string
     algoritmo: string
@@ -249,6 +293,21 @@ export interface ResumoLaboratorio {
     espaco: string
     observacao: string
   }[]
+}
+
+export interface BenchmarkGrafoResponse {
+  vendedor_padrao: string
+  quantidade_pedidos?: number
+  resumo_grafo: RotaBuscasResponse['resumo_grafo'] | null
+  comparacao_buscas: RotaBuscasResponse['comparacao_buscas'] | null
+}
+
+export interface RecalculoOrdenacaoResponse {
+  cenario: 'aleatorio' | 'ordenado' | 'inverso'
+  semente: number
+  tempo_total_ms: number
+  executado_em: string
+  experimentos: ExperimentoOrdenacao[]
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -373,7 +432,31 @@ export const api = {
       }),
     }),
 
+  calcularRotaOtimizada: (
+    idVendedor: string,
+    pedidos: { id_pedido: string; prioridade?: string }[],
+  ) =>
+    request<RotaOtimizadaResponse>('/api/grafos/rota-otimizada', {
+      method: 'POST',
+      body: JSON.stringify({
+        id_vendedor: idVendedor,
+        pedidos,
+      }),
+    }),
+
   resumoLaboratorio: () => request<ResumoLaboratorio>('/api/laboratorio/resumo'),
+
+  recalcularOrdenacao: (cenario: 'aleatorio' | 'ordenado' | 'inverso') =>
+    request<RecalculoOrdenacaoResponse>('/api/laboratorio/recalcular-ordenacao', {
+      method: 'POST',
+      body: JSON.stringify({ cenario }),
+    }),
+
+  benchmarkGrafo: (quantidadePedidos: number) =>
+    request<BenchmarkGrafoResponse>('/api/laboratorio/benchmark-grafo', {
+      method: 'POST',
+      body: JSON.stringify({ quantidade_pedidos: quantidadePedidos }),
+    }),
 }
 
 export function formatarMoeda(valor: number): string {

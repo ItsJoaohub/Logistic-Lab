@@ -12,11 +12,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import {
-  GlassActionButton,
-  GlassButton,
-  GlassTabs,
-} from '@/components/liquid-glass'
+import { GlassActionButton, GlassButton } from '@/components/liquid-glass'
 import {
   GlassDialog,
   GlassDialogClose,
@@ -36,10 +32,13 @@ import {
   type ClassificacaoItem,
   type PedidoVendedor,
   type RotaBuscasResponse,
+  type RotaOtimizadaResponse,
   type Vendedor,
 } from '@/lib/api'
 import { GrafoVisual } from './GrafoVisual'
 import { RotaMapa, type ModoVisualizacaoRota } from './RotaMapa'
+
+const LIMITE_PEDIDOS_ROTA_OTIMIZADA = 12
 
 const BADGE_PRIORIDADE: Record<string, string> = {
   alta: 'border-rose-400/40 bg-rose-500/20 text-rose-200',
@@ -47,13 +46,6 @@ const BADGE_PRIORIDADE: Record<string, string> = {
   baixa: 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200',
   origem: 'border-sky-400/40 bg-sky-500/20 text-sky-200',
 }
-
-const MODO_TABS = [
-  { value: 'sequencial' as const, label: 'Rota (1 → N)' },
-  { value: 'dijkstra' as const, label: 'Dijkstra' },
-  { value: 'bfs' as const, label: 'BFS (Largura)' },
-  { value: 'dfs' as const, label: 'DFS (Profundidade)' },
-]
 
 export function VendedorView() {
   const [vendedores, setVendedores] = useState<Vendedor[]>([])
@@ -69,11 +61,16 @@ export function VendedorView() {
   const [tempoClassificacao, setTempoClassificacao] = useState<number | null>(null)
   const [classificando, setClassificando] = useState(false)
 
-  // Grafo, Mapa e Buscas
-  const [rotaDados, setRotaDados] = useState<RotaBuscasResponse | null>(null)
-  const [modoRota, setModoRota] = useState<ModoVisualizacaoRota>('sequencial')
+  // Grafo, Mapa e Comparativo Didatico (BFS / DFS / Dijkstra)
+  const [grafoDados, setGrafoDados] = useState<RotaBuscasResponse | null>(null)
+  const [modoVisualizacao, setModoVisualizacao] = useState<ModoVisualizacaoRota>('otimizada')
   const [verticeSelecionado, setVerticeSelecionado] = useState<string | null>(null)
-  const [rotaResetKey, setRotaResetKey] = useState(0)
+  const [grafoResetKey, setGrafoResetKey] = useState(0)
+
+  // Unica rota de entrega: Rota Otimizada (disparo explicito; destino e peso automaticos)
+  const [rotaOtimizada, setRotaOtimizada] = useState<RotaOtimizadaResponse | null>(null)
+  const [calculandoOtimizada, setCalculandoOtimizada] = useState(false)
+  const [erroOtimizada, setErroOtimizada] = useState<string | null>(null)
 
   // Modal de cadastro de novo pedido (Modulo 1 CRUD + Teste ID3 ao vivo)
   const [dialogPedido, setDialogPedido] = useState(false)
@@ -107,13 +104,16 @@ export function VendedorView() {
       setVendedorAtual(res.vendedor)
       setPedidos(res.pedidos)
       setUfs(res.ufs_disponiveis)
-      // Pre-seleciona os 8 primeiros pedidos para agilizar o teste
+      // Pre-seleciona os 8 primeiros pedidos para agilizar o fluxo
       setSelecionados(new Set(res.pedidos.slice(0, 8).map((p) => p.id_pedido)))
       setClassificacoes({})
       setTempoClassificacao(null)
-      setRotaDados(null)
+      setGrafoDados(null)
+      setRotaOtimizada(null)
+      setErroOtimizada(null)
+      setModoVisualizacao('otimizada')
       setVerticeSelecionado(null)
-      setRotaResetKey((k) => k + 1)
+      setGrafoResetKey((k) => k + 1)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao carregar pedidos do vendedor')
     } finally {
@@ -174,15 +174,14 @@ export function VendedorView() {
     }
   }
 
-  // Gerar rota de distribuicao + BFS / DFS / Dijkstra (src/grafos/)
-  const handleGerarRota = async (destinoForcado?: string) => {
+  // Gera o grafo e o comparativo didatico BFS/DFS/Dijkstra (nunca dispara otimizacao automaticamente)
+  const handleGerarGrafo = async (destinoComparacaoForcado?: string) => {
     const ids = Array.from(selecionados)
     if (ids.length === 0) {
-      toast.error('Selecione ao menos um pedido para gerar a rota.')
+      toast.error('Selecione ao menos um pedido para gerar o grafo.')
       throw new Error('Nenhum pedido selecionado')
     }
 
-    // Se algum pedido selecionado ainda nao foi classificado, classifica via ID3 antes
     let mapaAtual = { ...classificacoes }
     const pendentes = ids.filter((id) => !mapaAtual[id])
     if (pendentes.length > 0) {
@@ -199,23 +198,72 @@ export function VendedorView() {
       prioridade: mapaAtual[id]?.prioridade,
     }))
 
-    const rota = await api.gerarRota(vendedorId, payloadPedidos, destinoForcado)
-    setRotaDados(rota)
-    setVerticeSelecionado(rota.destino_comparacao)
-    if (!destinoForcado) {
-      toast.success('Grafo e rota de distribuição gerados', {
-        description: `${rota.resumo_grafo.total_clientes} entregas · ${formatarNumero(rota.resumo_grafo.distancia_total_rota_km)} km estimados`,
+    const res = await api.gerarRota(vendedorId, payloadPedidos, destinoComparacaoForcado)
+    setGrafoDados(res)
+    if (!destinoComparacaoForcado) {
+      // Limpa rota anterior ao gerar um novo grafo; busca exata so roda pelo botao explicito
+      setRotaOtimizada(null)
+      setErroOtimizada(null)
+      setModoVisualizacao('otimizada')
+      setVerticeSelecionado(null)
+      toast.success('Grafo logístico gerado', {
+        description: `${res.resumo_grafo.total_vertices} vértices · ${res.resumo_grafo.total_arestas} arestas ponderadas`,
       })
     }
   }
 
-  const handleTrocarDestinoComparacao = async (idVertice: string) => {
-    setVerticeSelecionado(idVertice)
-    if (!idVertice.startsWith('pedido:') || !rotaDados) return
+  // Unica rota de entrega: busca exata com destino aberto e calibracao automatica de peso
+  const handleCalcularRotaOtimizada = async () => {
+    if (!grafoDados || calculandoOtimizada) return
+    const clientesNoGrafo = grafoDados.vertices.filter((v) => v.tipo === 'cliente')
+    if (clientesNoGrafo.length > LIMITE_PEDIDOS_ROTA_OTIMIZADA) {
+      setErroOtimizada(
+        `A busca exata é limitada a ${LIMITE_PEDIDOS_ROTA_OTIMIZADA} pedidos selecionados (atualmente ${clientesNoGrafo.length}). Reduza a seleção para até ${LIMITE_PEDIDOS_ROTA_OTIMIZADA} pedidos.`,
+      )
+      return
+    }
+
+    setCalculandoOtimizada(true)
+    setErroOtimizada(null)
     try {
-      await handleGerarRota(idVertice)
-    } catch {
-      // erro ja tratado
+      const payloadPedidos = clientesNoGrafo
+        .filter((v) => v.id_pedido)
+        .map((v) => ({
+          id_pedido: v.id_pedido!,
+          prioridade: v.prioridade,
+        }))
+
+      const res = await api.calcularRotaOtimizada(vendedorId, payloadPedidos)
+      setRotaOtimizada(res)
+      setModoVisualizacao('otimizada')
+      setVerticeSelecionado(res.ultima_parada)
+    } catch (e) {
+      setErroOtimizada(e instanceof Error ? e.message : 'Erro ao calcular rota otimizada')
+    } finally {
+      setCalculandoOtimizada(false)
+    }
+  }
+
+  // Troca de destino exclusivamente do comparativo didatico BFS/DFS/Dijkstra (nunca afeta Rota Otimizada)
+  const handleTrocarDestinoComparacao = async (idVertice: string) => {
+    if (!idVertice.startsWith('pedido:') || !grafoDados) return
+    setVerticeSelecionado(idVertice)
+    try {
+      const clientesAtuais = grafoDados.vertices
+        .filter((v) => v.tipo === 'cliente' && v.id_pedido)
+        .map((v) => ({ id_pedido: v.id_pedido!, prioridade: v.prioridade }))
+      const res = await api.gerarRota(vendedorId, clientesAtuais, idVertice)
+      setGrafoDados(res)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao atualizar comparativo de buscas')
+    }
+  }
+
+  // Clique em vertice no grafo/mapa: apenas inspeciona no modo otimizado; atualiza comparativo se estiver vendo busca didatica
+  const handleCliqueVertice = (idVertice: string) => {
+    setVerticeSelecionado(idVertice)
+    if (modoVisualizacao !== 'otimizada' && idVertice.startsWith('pedido:')) {
+      void handleTrocarDestinoComparacao(idVertice)
     }
   }
 
@@ -257,16 +305,17 @@ export function VendedorView() {
     [vendedores],
   )
 
-  const destinosOpts = useMemo(() => {
-    if (!rotaDados) return []
-    return rotaDados.vertices
+  const destinosComparacaoOpts = useMemo(() => {
+    if (!grafoDados) return []
+    return grafoDados.vertices
       .filter((v) => v.tipo === 'cliente')
-      .sort((a, b) => a.ordem_rota - b.ordem_rota)
+      .slice()
+      .sort((a, b) => a.cidade.localeCompare(b.cidade))
       .map((v) => ({
         value: v.id_vertice,
-        label: `#${v.ordem_rota} ${formatarCidade(v.cidade, v.estado)} (${v.prioridade})`,
+        label: `${formatarCidade(v.cidade, v.estado)} (${v.prioridade})`,
       }))
-  }, [rotaDados])
+  }, [grafoDados])
 
   const ufsOpts = useMemo(() => ufs.map((u) => ({ value: u, label: u })), [ufs])
 
@@ -284,6 +333,9 @@ export function VendedorView() {
     return { alta, media, baixa, total: alta + media + baixa }
   }, [selecionados, classificacoes])
 
+  const excedeLimiteExato =
+    grafoDados !== null && grafoDados.resumo_grafo.total_clientes > LIMITE_PEDIDOS_ROTA_OTIMIZADA
+
   return (
     <div className="flex flex-col gap-5 pb-10">
       {/* Cabecalho + Seletor de Vendedor e Acoes Principais */}
@@ -292,19 +344,19 @@ export function VendedorView() {
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-medium tracking-wider text-violet-300/90 uppercase">
               <HugeiconsIcon icon={ContainerTruck01Icon} size={15} />
-              <span>Módulos 1, 2 &amp; 3 · Painel do Vendedor — ID3, Grafo e Mapa de Rotas</span>
+              <span>Módulos 1, 2 &amp; 3 · Painel do Vendedor — ID3, Grafo e Rota Otimizada</span>
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-white">
               Classificação de Pedidos e Roteirização Logística
             </h1>
             <p className="max-w-3xl text-sm text-zinc-400">
               Selecione um vendedor, escolha os pedidos (ou cadastre um novo pedido de teste),
-              classifique a prioridade de risco com a Árvore ID3 e gere a rota no grafo e no mapa.
+              classifique a prioridade com a Árvore ID3, gere o grafo e calcule a Rota Otimizada.
             </p>
           </div>
         </div>
 
-        {/* Linha 48px: Select de vendedor + botoes lg */}
+        {/* Select de vendedor + acoes principais */}
         <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
           <div className="w-full xl:max-w-md">
             <GlassSelect
@@ -350,13 +402,13 @@ export function VendedorView() {
               material="tinted"
               className="bg-sky-500/85 text-white"
               disabled={selecionados.size === 0}
-              pendingLabel="Calculando"
-              successLabel="Rota pronta"
-              resetKey={rotaResetKey}
+              pendingLabel="Gerando"
+              successLabel="Grafo pronto"
+              resetKey={grafoResetKey}
               resetAfter={1800}
-              onAction={() => handleGerarRota()}
+              onAction={() => handleGerarGrafo()}
             >
-              Gerar Rota &amp; Grafo
+              Gerar Grafo
             </GlassActionButton>
           </div>
         </div>
@@ -395,7 +447,7 @@ export function VendedorView() {
         )}
       </section>
 
-      {/* Grid Principal: Pedidos (Esquerda) + Grafo/Mapa/Buscas (Direita) */}
+      {/* Grid Principal: Pedidos (Esquerda) + Rota Otimizada / Grafo / Mapa / Comparativo Didatico (Direita) */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Coluna Esquerda: Lista de Pedidos do Vendedor */}
         <section className="glass-panel flex flex-col rounded-3xl p-4 xl:col-span-5">
@@ -405,12 +457,15 @@ export function VendedorView() {
                 Pedidos do Vendedor ({pedidos.length})
               </h2>
               <p className="text-xs text-zinc-400">
-                {selecionados.size} selecionado(s) para classificação e rota
+                {selecionados.size} selecionado(s) · busca exata até {LIMITE_PEDIDOS_ROTA_OTIMIZADA}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <GlassButton size="sm" material="clear" onClick={() => selecionarLote(8)}>
                 Top 8
+              </GlassButton>
+              <GlassButton size="sm" material="clear" onClick={() => selecionarLote(12)}>
+                Top 12
               </GlassButton>
               <GlassButton size="sm" material="clear" onClick={() => selecionarLote('todos')}>
                 Todos
@@ -421,7 +476,7 @@ export function VendedorView() {
             </div>
           </div>
 
-          <div className="flex max-h-[820px] flex-col gap-2.5 overflow-y-auto pr-1">
+          <div className="flex max-h-[860px] flex-col gap-2.5 overflow-y-auto pr-1">
             {carregandoPedidos ? (
               Array.from({ length: 6 }).map((_, i) => (
                 <div
@@ -466,7 +521,8 @@ export function VendedorView() {
                             )}
                           </div>
                           <div className="mt-0.5 font-mono text-[11px] text-zinc-400">
-                            Pedido #{pedido.id_pedido.slice(0, 10)} · {formatarMoeda(pedido.valor_total)}
+                            Pedido #{pedido.id_pedido.slice(0, 10)} ·{' '}
+                            {formatarMoeda(pedido.valor_total)}
                           </div>
                         </div>
                       </div>
@@ -475,7 +531,7 @@ export function VendedorView() {
                         <span
                           className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase ${BADGE_PRIORIDADE[cls.prioridade]}`}
                         >
-                          {cls.prioridade} (w={cls.peso_prioridade})
+                          {cls.prioridade}
                         </span>
                       ) : (
                         <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-zinc-400">
@@ -506,113 +562,245 @@ export function VendedorView() {
           </div>
         </section>
 
-        {/* Coluna Direita: Grafo + Mapa + Rota Sequencial + Comparacao BFS/DFS/Dijkstra */}
+        {/* Coluna Direita: Rota Otimizada (unica rota de entrega) + Comparativo Didatico Separado */}
         <section className="flex flex-col gap-5 xl:col-span-7">
-          {!rotaDados ? (
+          {!grafoDados ? (
             <div className="glass-panel flex min-h-[540px] flex-col items-center justify-center rounded-3xl p-8 text-center">
               <div className="mb-4 flex size-16 items-center justify-center rounded-3xl border border-sky-400/25 bg-sky-500/15 text-sky-300">
                 <HugeiconsIcon icon={Route01Icon} size={32} />
               </div>
               <h3 className="text-lg font-semibold text-white">
-                Pronto para gerar o Grafo e o Mapa de Distribuição
+                Pronto para gerar o Grafo e calcular a Rota Otimizada
               </h3>
               <p className="mt-2 max-w-md text-sm text-zinc-400">
                 Selecione os pedidos desejados à esquerda, clique em{' '}
-                <strong className="text-violet-300">Classificar ID3</strong> para atribuir os pesos
-                de prioridade e depois em{' '}
-                <strong className="text-sky-300">Gerar Rota &amp; Grafo</strong>.
+                <strong className="text-violet-300">Classificar ID3</strong>, depois em{' '}
+                <strong className="text-sky-300">Gerar Grafo</strong> e acione{' '}
+                <strong className="text-fuchsia-300">Calcular Rota Otimizada</strong>.
               </p>
             </div>
           ) : (
             <>
-              {/* Controle do Modo de Visualizacao (Rota 1->N, Dijkstra, BFS, DFS) */}
-              <div className="glass-panel rounded-3xl p-4">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <GlassTabs
-                    aria-label="Modo de visualização do grafo e mapa"
-                    size="md"
-                    options={MODO_TABS}
-                    value={modoRota}
-                    onValueChange={setModoRota}
-                  />
-
-                  <div className="flex items-center gap-3 text-xs text-zinc-300 tabular-nums">
-                    <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1">
-                      Distância rota:{' '}
-                      <strong className="text-white">
-                        {formatarNumero(rotaDados.resumo_grafo.distancia_total_rota_km)} km
-                      </strong>
-                    </span>
-                    <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1">
-                      Custo prioridade:{' '}
-                      <strong className="text-sky-300">
-                        {rotaDados.resumo_grafo.custo_total_rota}
-                      </strong>
-                    </span>
+              {/* Painel Principal: Rota Otimizada (Unica Rota de Entrega) + Grafo e Mapa */}
+              <div className="glass-panel rounded-3xl p-5">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-fuchsia-300 uppercase">
+                      <HugeiconsIcon icon={Route01Icon} size={14} />
+                      <span>Rota de Entrega · Dijkstra em Grafo de Estados</span>
+                    </div>
+                    <h2 className="mt-0.5 text-lg font-semibold text-white">Rota Otimizada</h2>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      Sai do vendedor e atende todos os {grafoDados.resumo_grafo.total_clientes}{' '}
+                      pedidos selecionados na sequência otimizada.
+                    </p>
                   </div>
+
+                  <button
+                    type="button"
+                    disabled={calculandoOtimizada || excedeLimiteExato}
+                    onClick={() => void handleCalcularRotaOtimizada()}
+                    className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-xl bg-fuchsia-600/90 px-4 text-xs font-semibold text-white transition-colors hover:bg-fuchsia-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fuchsia-400 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {calculandoOtimizada && (
+                      <span
+                        aria-hidden
+                        className="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white"
+                      />
+                    )}
+                    <span>
+                      {calculandoOtimizada
+                        ? 'Calculando...'
+                        : 'Calcular Rota Otimizada'}
+                    </span>
+                  </button>
                 </div>
 
-                {/* Grafo + Mapa lado a lado em telas largas, empilhados em telas menores */}
+                {/* Aviso de limite (> 12 pedidos) sem voltar silenciosamente a rota removida */}
+                {excedeLimiteExato && (
+                  <div className="mb-4 rounded-2xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100">
+                    <strong>
+                      Limite da busca exata excedido ({grafoDados.resumo_grafo.total_clientes}{' '}
+                      pedidos selecionados):
+                    </strong>{' '}
+                    a Rota Otimizada usa Dijkstra sobre estados com máscara de bits e é limitada a{' '}
+                    <strong>{LIMITE_PEDIDOS_ROTA_OTIMIZADA} pedidos</strong> porque o espaço de
+                    estados cresce em <span className="font-mono">O(n · 2ⁿ)</span>. Reduza a seleção
+                    para até {LIMITE_PEDIDOS_ROTA_OTIMIZADA} pedidos e clique em{' '}
+                    <strong>Gerar Grafo</strong> novamente para calcular a rota.
+                  </div>
+                )}
+
+                {erroOtimizada && (
+                  <div className="mb-4 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+                    {erroOtimizada}
+                  </div>
+                )}
+
+                {/* Banner quando estiver pre-visualizando uma busca do comparativo didatico abaixo */}
+                {modoVisualizacao !== 'otimizada' && (
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-100">
+                    <span>
+                      Pré-visualizando caminho do comparativo didático:{' '}
+                      <strong className="uppercase">{modoVisualizacao}</strong> (origem →{' '}
+                      {grafoDados.comparacao_buscas.destino_rotulo}, pesos 1/5/12).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setModoVisualizacao('otimizada')}
+                      className="cursor-pointer rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-white/20"
+                    >
+                      {rotaOtimizada ? 'Voltar para Rota Otimizada' : 'Voltar ao Grafo'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Grafo + Mapa */}
                 <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between px-1 text-xs font-medium text-zinc-300">
                       <span className="flex items-center gap-1.5">
-                        <HugeiconsIcon icon={HierarchyCircle01Icon} size={15} className="text-violet-300" />
-                        Grafo Ponderado (Lista de Adjacência)
+                        <HugeiconsIcon
+                          icon={HierarchyCircle01Icon}
+                          size={15}
+                          className="text-violet-300"
+                        />
+                        {modoVisualizacao === 'otimizada' && rotaOtimizada
+                          ? 'Grafo da Rota Otimizada (Estados com Bitmask)'
+                          : 'Estrutura do Grafo (Lista de Adjacência)'}
                       </span>
-                      <span className="text-[11px] text-zinc-400">Clique num vértice</span>
+                      <span className="text-[11px] text-zinc-400 tabular-nums">
+                        {grafoDados.resumo_grafo.total_vertices} vértices ·{' '}
+                        {grafoDados.resumo_grafo.total_arestas} arestas
+                      </span>
                     </div>
                     <GrafoVisual
-                      dados={rotaDados}
-                      modo={modoRota}
+                      dados={grafoDados}
+                      rotaOtimizada={rotaOtimizada}
+                      modo={modoVisualizacao}
                       verticeSelecionado={verticeSelecionado}
-                      onSelecionarVertice={handleTrocarDestinoComparacao}
+                      onSelecionarVertice={handleCliqueVertice}
                     />
                   </div>
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between px-1 text-xs font-medium text-zinc-300">
                       <span className="flex items-center gap-1.5">
-                        <HugeiconsIcon icon={MapsCircle01Icon} size={15} className="text-sky-300" />
-                        Mapa Geográfico (Pontos 1 → {rotaDados.resumo_grafo.total_clientes})
+                        <HugeiconsIcon
+                          icon={MapsCircle01Icon}
+                          size={15}
+                          className="text-sky-300"
+                        />
+                        Mapa Geográfico (Brasil · Leaflet)
                       </span>
-                      <span className="text-[11px] text-zinc-400">Brasil · Leaflet</span>
+                      <span className="text-[11px] text-zinc-400">
+                        {modoVisualizacao === 'otimizada' && rotaOtimizada
+                          ? `CD → 1 → ${rotaOtimizada.total_pedidos}`
+                          : `${grafoDados.resumo_grafo.total_clientes} entregas`}
+                      </span>
                     </div>
                     <RotaMapa
-                      dados={rotaDados}
-                      modo={modoRota}
+                      dados={grafoDados}
+                      rotaOtimizada={rotaOtimizada}
+                      modo={modoVisualizacao}
                       verticeSelecionado={verticeSelecionado}
-                      onSelecionarVertice={handleTrocarDestinoComparacao}
+                      onSelecionarVertice={handleCliqueVertice}
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Comparacao Oficial BFS vs DFS vs Dijkstra (Modulo 3) */}
+              {/* Roteiro Numerado da Rota Otimizada (so aparece apos calculada) */}
+              {rotaOtimizada && (
+                <div className="glass-panel rounded-3xl p-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold text-white">
+                      Sequência da Rota Otimizada (CD → 1 → {rotaOtimizada.total_pedidos})
+                    </h3>
+                    <span className="font-mono text-xs text-zinc-300 tabular-nums">
+                      {formatarNumero(rotaOtimizada.distancia_total_km)} km estimados
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {rotaOtimizada.rota_otimizada.map((parada) => (
+                      <div
+                        key={parada.id_vertice}
+                        onClick={() => setVerticeSelecionado(parada.id_vertice)}
+                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 transition-colors ${
+                          parada.id_vertice === rotaOtimizada.ultima_parada
+                            ? 'border-fuchsia-400/40 bg-fuchsia-500/[0.08]'
+                            : 'border-white/10 bg-white/[0.03] hover:border-white/25'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
+                              parada.ordem === 0
+                                ? 'bg-sky-400 text-slate-950'
+                                : parada.prioridade === 'alta'
+                                  ? 'bg-rose-400 text-slate-950'
+                                  : parada.prioridade === 'media'
+                                    ? 'bg-amber-400 text-slate-950'
+                                    : 'bg-emerald-400 text-slate-950'
+                            }`}
+                          >
+                            {parada.ordem === 0 ? 'CD' : parada.ordem}
+                          </span>
+                          <div>
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                              <span>{formatarCidade(parada.cidade, parada.estado)}</span>
+                              {parada.id_vertice === rotaOtimizada.ultima_parada && (
+                                <span className="rounded bg-fuchsia-500/25 px-1.5 py-0.5 text-[9.5px] font-semibold text-fuchsia-200 uppercase">
+                                  Última parada
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-zinc-400 tabular-nums">
+                              {parada.ordem === 0
+                                ? 'Ponto de partida (Vendedor)'
+                                : `+${formatarNumero(parada.distancia_trecho_km)} km · acum. ${formatarNumero(parada.distancia_acumulada_km)} km`}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${BADGE_PRIORIDADE[parada.prioridade]}`}
+                        >
+                          {parada.prioridade}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Secao Separada: Comparativo Didatico BFS vs DFS vs Dijkstra (Origem -> Destino) */}
               <div className="glass-panel rounded-3xl p-5">
                 <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300 uppercase">
                       <HugeiconsIcon icon={GitBranchIcon} size={14} />
-                      <span>Módulo 3 · Comparação de Buscas (Origem → Destino)</span>
+                      <span>Módulo 3 · Comparativo Didático de Buscas (Origem → Destino)</span>
                     </div>
                     <h3 className="mt-0.5 text-base font-semibold text-white">
-                      BFS vs. DFS vs. Dijkstra no Mesmo Grafo
+                      BFS vs. DFS vs. Dijkstra no Grafo de Prioridades (1 / 5 / 12)
                     </h3>
                     <p className="text-xs text-zinc-400">
-                      BFS e DFS exploram o grafo sem olhar pesos; Dijkstra encontra o caminho de
-                      menor custo acumulado de prioridade.
+                      Seção independente para comparar estratégias de busca até um cliente alvo; o
+                      destino abaixo não influencia a Rota Otimizada. Clique em um algoritmo para
+                      pré-visualizar o caminho no grafo e no mapa.
                     </p>
                   </div>
 
                   <div className="w-full sm:w-72">
                     <GlassSelect
-                      label="Cliente destino da comparação"
-                      value={rotaDados.comparacao_buscas.destino}
+                      label="Destino do comparativo didático"
+                      value={grafoDados.comparacao_buscas.destino}
                       onValueChange={(val) => {
                         if (val) void handleTrocarDestinoComparacao(val)
                       }}
-                      options={destinosOpts}
+                      options={destinosComparacaoOpts}
                       className="w-full"
                     />
                   </div>
@@ -638,19 +826,21 @@ export function VendedorView() {
                       {
                         id: 'dijkstra' as const,
                         titulo: 'Dijkstra (Menor Custo)',
-                        sub: 'Ponderado · Prioridade',
+                        sub: 'Ponderado · Pesos 1/5/12',
                         cor: 'border-violet-400/40 bg-violet-500/12',
                         badge: 'text-violet-300',
                       },
                     ] as const
                   ).map((alg) => {
-                    const info = rotaDados.comparacao_buscas[alg.id]
-                    const ativo = modoRota === alg.id
+                    const info = grafoDados.comparacao_buscas[alg.id]
+                    const ativo = modoVisualizacao === alg.id
                     return (
                       <button
                         type="button"
                         key={alg.id}
-                        onClick={() => setModoRota(alg.id)}
+                        onClick={() =>
+                          setModoVisualizacao((atual) => (atual === alg.id ? 'otimizada' : alg.id))
+                        }
                         className={`flex cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition-all ${
                           ativo
                             ? `${alg.cor} ring-2 ring-white/30`
@@ -687,66 +877,13 @@ export function VendedorView() {
                             {info.rotulos.join(' → ')}
                           </div>
                           <div className="mt-1 text-[10px] text-zinc-400 tabular-nums">
-                            Tempo: {info.tempo_ms.toFixed(4)} ms · {formatarNumero(info.distancia_km)} km
+                            Tempo: {info.tempo_ms.toFixed(4)} ms · {formatarNumero(info.distancia_km)}{' '}
+                            km
                           </div>
                         </div>
                       </button>
                     )
                   })}
-                </div>
-              </div>
-
-              {/* Roteiro Numerado da Rota Sequencial (Origem -> 1 -> 2 -> ... -> N) */}
-              <div className="glass-panel rounded-3xl p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-base font-semibold text-white">
-                    Sequência da Rota de Distribuição (CD → 1 → {rotaDados.resumo_grafo.total_clientes})
-                  </h3>
-                  <span className="text-xs text-zinc-400">
-                    Prioridade ID3 + menor distância geográfica
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {rotaDados.rota_sequencial.map((parada) => (
-                    <div
-                      key={parada.id_vertice}
-                      onClick={() => setVerticeSelecionado(parada.id_vertice)}
-                      className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 transition-colors hover:border-white/25"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`flex size-7 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${
-                            parada.ordem === 0
-                              ? 'bg-sky-400 text-slate-950'
-                              : parada.prioridade === 'alta'
-                                ? 'bg-rose-400 text-slate-950'
-                                : parada.prioridade === 'media'
-                                  ? 'bg-amber-400 text-slate-950'
-                                  : 'bg-emerald-400 text-slate-950'
-                          }`}
-                        >
-                          {parada.ordem === 0 ? 'CD' : parada.ordem}
-                        </span>
-                        <div>
-                          <div className="text-xs font-semibold text-white">
-                            {formatarCidade(parada.cidade, parada.estado)}
-                          </div>
-                          <div className="text-[11px] text-zinc-400 tabular-nums">
-                            {parada.ordem === 0
-                              ? 'Ponto de partida (Vendedor)'
-                              : `+${formatarNumero(parada.distancia_trecho_km)} km · acum. ${formatarNumero(parada.distancia_acumulada_km)} km`}
-                          </div>
-                        </div>
-                      </div>
-
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${BADGE_PRIORIDADE[parada.prioridade]}`}
-                      >
-                        {parada.prioridade}
-                      </span>
-                    </div>
-                  ))}
                 </div>
               </div>
             </>

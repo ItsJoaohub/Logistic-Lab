@@ -5,6 +5,7 @@ import {
   CpuChargeIcon,
   GitBranchIcon,
   HierarchyCircle01Icon,
+  RefreshIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
@@ -23,6 +24,7 @@ import {
 } from 'recharts'
 
 import { GlassTabs } from '@/components/liquid-glass'
+import { toast } from '@/components/liquid-glass/glass-toast'
 import {
   api,
   formatarNumero,
@@ -40,6 +42,13 @@ const METRICA_TABS = [
   { value: 'tempo_ms' as const, label: 'Tempo (ms)' },
   { value: 'comparacoes' as const, label: 'Comparações' },
   { value: 'memoria_pico_kb' as const, label: 'Memória (KB)' },
+]
+
+const TAMANHO_GRAFO_TABS = [
+  { value: '30' as const, label: '30' },
+  { value: '100' as const, label: '100' },
+  { value: '200' as const, label: '200' },
+  { value: '400' as const, label: '400' },
 ]
 
 const BADGE_CLASSE: Record<string, string> = {
@@ -101,6 +110,17 @@ export function LaboratorioView() {
 
   const [cenario, setCenario] = useState<'aleatorio' | 'ordenado' | 'inverso'>('aleatorio')
   const [metrica, setMetrica] = useState<'tempo_ms' | 'comparacoes' | 'memoria_pico_kb'>('tempo_ms')
+  const [recalculando, setRecalculando] = useState(false)
+  const [tamanhoGrafo, setTamanhoGrafo] = useState<'30' | '100' | '200' | '400'>('200')
+  const [carregandoGrafo, setCarregandoGrafo] = useState(false)
+  const [execucoesAoVivo, setExecucoesAoVivo] = useState<
+    Partial<
+      Record<
+        'aleatorio' | 'ordenado' | 'inverso',
+        { numero: number; semente: number; tempo_total_ms: number; executado_em: string }
+      >
+    >
+  >({})
 
   useEffect(() => {
     api
@@ -109,6 +129,69 @@ export function LaboratorioView() {
       .catch((e) => setErro(e instanceof Error ? e.message : 'Erro ao carregar análise'))
       .finally(() => setCarregando(false))
   }, [])
+
+  const handleRecalcularOrdenacao = async () => {
+    if (recalculando) return
+    setRecalculando(true)
+    const cenarioAlvo = cenario
+    try {
+      const res = await api.recalcularOrdenacao(cenarioAlvo)
+      setDados((prev) => {
+        if (!prev) return prev
+        const outros = prev.ordenacao.experimentos.filter((e) => e.cenario !== cenarioAlvo)
+        return {
+          ...prev,
+          ordenacao: {
+            ...prev.ordenacao,
+            experimentos: [...outros, ...res.experimentos],
+          },
+        }
+      })
+      const proxNumero = (execucoesAoVivo[cenarioAlvo]?.numero ?? 1) + 1
+      setExecucoesAoVivo((prev) => ({
+        ...prev,
+        [cenarioAlvo]: {
+          numero: proxNumero,
+          semente: res.semente,
+          tempo_total_ms: res.tempo_total_ms,
+          executado_em: res.executado_em,
+        },
+      }))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao recalcular experimentos')
+    } finally {
+      setRecalculando(false)
+    }
+  }
+
+  const tempos10kCenario = useMemo(() => {
+    if (!dados) return null
+    const linhas10k = dados.ordenacao.experimentos.filter(
+      (e) => e.cenario === cenario && e.tamanho === 10000,
+    )
+    const porAlg = Object.fromEntries(linhas10k.map((l) => [l.algoritmo, l.tempo_ms]))
+    if (!porAlg['Quick Sort'] || !porAlg['Merge Sort'] || !porAlg['Heap Sort']) return null
+    return {
+      quick: porAlg['Quick Sort'],
+      merge: porAlg['Merge Sort'],
+      heap: porAlg['Heap Sort'],
+    }
+  }, [dados, cenario])
+
+  const handleTrocarTamanhoGrafo = async (novoTamanho: '30' | '100' | '200' | '400') => {
+    setTamanhoGrafo(novoTamanho)
+    setCarregandoGrafo(true)
+    try {
+      const res = await api.benchmarkGrafo(Number(novoTamanho))
+      setDados((prev) => (prev ? { ...prev, grafos: res } : prev))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Erro ao calcular grafo')
+    } finally {
+      setCarregandoGrafo(false)
+    }
+  }
+
+  const execAtual = execucoesAoVivo[cenario]
 
   const serieGrafico = useMemo(() => {
     if (!dados) return []
@@ -174,41 +257,18 @@ export function LaboratorioView() {
     <div className="flex flex-col gap-5 pb-10">
       {/* Cabecalho */}
       <section className="glass-panel glass-grain rounded-3xl p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-medium tracking-wider text-emerald-300/90 uppercase">
-              <HugeiconsIcon icon={Analytics01Icon} size={15} />
-              <span>Módulo 5 · Análise Experimental &amp; Complexidade Computacional</span>
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-white">
-              Laboratório Integrado de Complexidade (Módulos 1 a 5)
-            </h1>
-            <p className="max-w-3xl text-sm text-zinc-400">
-              Resultados experimentais consolidados de Entropia/ID3, buscas em grafos (BFS, DFS,
-              Dijkstra) e ordenação (Heap, Quick e Merge Sort) com análise assintótica Big O.
-            </p>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs font-medium tracking-wider text-emerald-300/90 uppercase">
+            <HugeiconsIcon icon={Analytics01Icon} size={15} />
+            <span>Módulo 5 · Análise Experimental &amp; Complexidade Computacional</span>
           </div>
-
-          <div className="flex flex-wrap gap-2.5 text-xs tabular-nums">
-            <div className="rounded-2xl border border-white/12 bg-white/[0.04] px-4 py-2">
-              <div className="text-[10px] text-zinc-400 uppercase">Treino ID3</div>
-              <div className="font-mono text-base font-bold text-white">
-                {formatarNumero(dados.id3.registros_treino)}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-2">
-              <div className="text-[10px] text-emerald-200/80 uppercase">Acurácia Teste ID3</div>
-              <div className="font-mono text-base font-bold text-emerald-300">
-                {dados.id3.teste.acuracia_pct}%
-              </div>
-            </div>
-            <div className="rounded-2xl border border-sky-400/25 bg-sky-500/10 px-4 py-2">
-              <div className="text-[10px] text-sky-200/80 uppercase">Catálogo Ordenado</div>
-              <div className="font-mono text-base font-bold text-sky-200">
-                {formatarNumero(dados.ordenacao.total_catalogo)}
-              </div>
-            </div>
-          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-white">
+            Laboratório Integrado de Complexidade (Módulos 1 a 5)
+          </h1>
+          <p className="max-w-3xl text-sm text-zinc-400">
+            Resultados experimentais consolidados de Entropia/ID3, buscas em grafos (BFS, DFS,
+            Dijkstra) e ordenação (Heap, Quick e Merge Sort) com análise assintótica Big O.
+          </p>
         </div>
       </section>
 
@@ -225,7 +285,7 @@ export function LaboratorioView() {
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <GlassTabs
               aria-label="Cenário do experimento"
               size="sm"
@@ -240,6 +300,19 @@ export function LaboratorioView() {
               value={metrica}
               onValueChange={setMetrica}
             />
+            <button
+              type="button"
+              disabled={recalculando}
+              onClick={() => void handleRecalcularOrdenacao()}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-[#0A84FF] px-3 text-[12px] font-medium text-white transition-colors hover:bg-[#1E8FFF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A84FF] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <HugeiconsIcon
+                icon={RefreshIcon}
+                size={14}
+                className={recalculando ? 'animate-spin' : ''}
+              />
+              <span>{recalculando ? 'Recalculando...' : 'Recalcular'}</span>
+            </button>
           </div>
         </div>
 
@@ -287,21 +360,36 @@ export function LaboratorioView() {
           </ResponsiveContainer>
         </div>
 
-        <p className="mt-3 text-xs text-zinc-400">
-          {cenario === 'aleatorio' &&
-            'Em dados aleatórios, Quick Sort obtém o menor tempo médio, seguido de perto pelo Merge Sort (menor número de comparações) e Heap Sort (menor memória auxiliar).'}
-          {cenario === 'ordenado' &&
-            'Em entradas já ordenadas, o Quick Sort com pivô fixo degrada para O(n²) (~4.418 ms em 10.000 itens), enquanto Merge Sort (~21 ms) e Heap Sort (~43 ms) mantêm O(n log n).'}
-          {cenario === 'inverso' &&
-            'Em entradas inversas, o Quick Sort também degrada para O(n²), confirmando a estabilidade assintótica superior de Merge Sort e Heap Sort.'}
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+          <p className="max-w-3xl">
+            {cenario === 'aleatorio' &&
+              'Em dados aleatórios, Quick Sort e Merge Sort apresentaram tempos próximos, com o Merge Sort realizando menos comparações e o Heap Sort mantendo o menor pico de memória auxiliar.'}
+            {cenario === 'ordenado' &&
+              (tempos10kCenario
+                ? `Em entradas já ordenadas, o Quick Sort com pivô fixo degrada para O(n²) (${formatarNumero(Math.round(tempos10kCenario.quick))} ms em 10.000 itens), enquanto Merge Sort (${tempos10kCenario.merge.toFixed(1)} ms) e Heap Sort (${tempos10kCenario.heap.toFixed(1)} ms) mantêm O(n log n).`
+                : 'Em entradas já ordenadas, o Quick Sort com pivô fixo degrada para O(n²), enquanto Merge Sort e Heap Sort mantêm O(n log n).')}
+            {cenario === 'inverso' &&
+              (tempos10kCenario
+                ? `Em entradas inversas, o Quick Sort também degrada para O(n²) (${formatarNumero(Math.round(tempos10kCenario.quick))} ms em 10.000 itens vs. ${tempos10kCenario.merge.toFixed(1)} ms no Merge Sort), confirmando a estabilidade assintótica superior de Merge Sort e Heap Sort.`
+                : 'Em entradas inversas, o Quick Sort também degrada para O(n²), confirmando a estabilidade assintótica superior de Merge Sort e Heap Sort.')}
+          </p>
+
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-zinc-300 tabular-nums">
+            <span
+              className={`size-1.5 rounded-full ${execAtual ? 'bg-emerald-400' : 'bg-zinc-500'}`}
+            />
+            {execAtual
+              ? `Execução #${execAtual.numero} ao vivo · semente #${execAtual.semente} · ${execAtual.executado_em}`
+              : 'Execução #1 · semente #42'}
+          </span>
+        </div>
       </section>
 
       {/* Secao 2: ID3 (Entropia, Ganho, Arvore e Regras) + Grafos Benchmark */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* ID3 */}
         <section className="glass-panel rounded-3xl p-5 xl:col-span-7">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-1.5 text-xs font-medium text-violet-300 uppercase">
                 <HugeiconsIcon icon={HierarchyCircle01Icon} size={14} />
@@ -314,6 +402,24 @@ export function LaboratorioView() {
             <span className="rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1 font-mono text-xs text-violet-200">
               Raiz: {dados.id3.atributo_mais_relevante}
             </span>
+          </div>
+
+          {/* Metricas de treino e validacao do ID3 */}
+          <div className="mb-3 grid grid-cols-1 gap-3 text-xs tabular-nums sm:grid-cols-2">
+            <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+              <span className="text-[11px] font-medium text-zinc-400 uppercase">Treino ID3</span>
+              <span className="font-mono text-sm font-bold text-white">
+                {formatarNumero(dados.id3.registros_treino)} registros
+              </span>
+            </div>
+            <div className="flex items-center justify-between rounded-2xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5">
+              <span className="text-[11px] font-medium text-emerald-200/85 uppercase">
+                Acurácia Teste ID3
+              </span>
+              <span className="font-mono text-sm font-bold text-emerald-300">
+                {dados.id3.teste.acuracia_pct}%
+              </span>
+            </div>
           </div>
 
           {/* Ganhos por atributo */}
@@ -374,23 +480,38 @@ export function LaboratorioView() {
 
         {/* Grafos Benchmark */}
         <section className="glass-panel flex flex-col gap-4 rounded-3xl p-5 xl:col-span-5">
-          <div>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300 uppercase">
-              <HugeiconsIcon icon={GitBranchIcon} size={14} />
-              <span>Módulo 3 · Benchmark no Grafo do Vendedor Padrão</span>
+          <div className="space-y-2.5">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300 uppercase">
+                <HugeiconsIcon icon={GitBranchIcon} size={14} />
+                <span>Módulo 3 · Benchmark no Grafo Logístico</span>
+              </div>
+              <h2 className="mt-0.5 text-lg font-semibold text-white">
+                Custo vs. Operações (BFS, DFS e Dijkstra)
+              </h2>
+              {dados.grafos.resumo_grafo && (
+                <p className="mt-0.5 text-xs text-zinc-400 tabular-nums">
+                  {formatarNumero(dados.grafos.resumo_grafo.total_vertices)} vértices ·{' '}
+                  {formatarNumero(dados.grafos.resumo_grafo.total_arestas)} arestas · destino:{' '}
+                  <strong className="text-zinc-200">
+                    {dados.grafos.comparacao_buscas?.destino_rotulo}
+                  </strong>
+                </p>
+              )}
             </div>
-            <h2 className="mt-0.5 text-lg font-semibold text-white">
-              Custo vs. Operações (BFS, DFS e Dijkstra)
-            </h2>
-            {dados.grafos.resumo_grafo && (
-              <p className="mt-0.5 text-xs text-zinc-400">
-                {dados.grafos.resumo_grafo.total_vertices} vértices ·{' '}
-                {dados.grafos.resumo_grafo.total_arestas} arestas · destino:{' '}
-                <strong className="text-zinc-200">
-                  {dados.grafos.comparacao_buscas?.destino_rotulo}
-                </strong>
-              </p>
-            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-zinc-400">
+                {carregandoGrafo ? 'Calculando grafo...' : 'Volume do grafo (entregas)'}
+              </span>
+              <GlassTabs
+                aria-label="Tamanho do grafo em número de entregas"
+                size="sm"
+                options={TAMANHO_GRAFO_TABS}
+                value={tamanhoGrafo}
+                onValueChange={(v) => void handleTrocarTamanhoGrafo(v)}
+              />
+            </div>
           </div>
 
           {/* Grafico 1: Operacoes executadas (escala propria) */}
@@ -403,13 +524,19 @@ export function LaboratorioView() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={dadosGrafosChart}
-                  margin={{ top: 6, right: 12, left: -8, bottom: 0 }}
+                  margin={{ top: 6, right: 12, left: -4, bottom: 0 }}
                 >
                   <CartesianGrid stroke="rgba(255,255,255,0.07)" strokeDasharray="3 3" />
                   <XAxis dataKey="algoritmo" stroke="#94a3b8" fontSize={12} />
-                  <YAxis stroke="#94a3b8" fontSize={11} />
+                  <YAxis
+                    stroke="#94a3b8"
+                    fontSize={11}
+                    width={46}
+                    tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))}
+                  />
                   <Tooltip
                     cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                    formatter={(value) => [formatarNumero(Number(value)), 'Operações']}
                     contentStyle={{
                       backgroundColor: 'rgba(10, 15, 28, 0.94)',
                       border: '1px solid rgba(255,255,255,0.16)',
