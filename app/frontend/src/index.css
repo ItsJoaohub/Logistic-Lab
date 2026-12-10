@@ -59,6 +59,70 @@
   .glass-card-hover {
     transition: none;
   }
+
+  .cover-route-pulse,
+  .cover-node-ring,
+  .cover-ambient-sheen {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   Capa de Apresentação — textura sutil e animação calma de rede logística
+   ========================================================================== */
+
+.cover-dot-surface {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@keyframes cover-route-flow {
+  0% {
+    stroke-dashoffset: 260;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cover-ring-expand {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes cover-sheen-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.cover-route-pulse {
+  stroke-dasharray: 28 232;
+  animation: cover-route-flow 6.5s linear infinite;
+}
+
+.cover-node-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cover-ring-expand 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.cover-ambient-sheen {
+  animation: cover-sheen-breathe 8s ease-in-out infinite;
 }
 
 /* Leaflet dark styling adjustments */

@@ -1,6 +1,7 @@
 import {
   Analytics01Icon,
   ContainerTruck01Icon,
+  Presentation01Icon,
   ShoppingBag01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -8,6 +9,7 @@ import { useEffect, useState } from 'react'
 
 import { GlassTabs, setGlassTempo } from '@/components/liquid-glass'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
+import { CapaView } from '@/features/capa/CapaView'
 import { LaboratorioView } from '@/features/laboratorio/LaboratorioView'
 import { MarketplaceView } from '@/features/marketplace/MarketplaceView'
 import { VendedorView } from '@/features/vendedor/VendedorView'
@@ -15,9 +17,19 @@ import { api, formatarNumero } from '@/lib/api'
 
 setGlassTempo('quick')
 
-type AbaAtiva = 'marketplace' | 'vendedor' | 'laboratorio'
+type AbaAtiva = 'capa' | 'marketplace' | 'vendedor' | 'laboratorio'
 
 const NAVEGACAO_TABS = [
+  {
+    value: 'capa' as const,
+    label: (
+      <>
+        <span className="sm:hidden">Capa</span>
+        <span className="hidden sm:inline">Apresentação</span>
+      </>
+    ),
+    icon: <HugeiconsIcon icon={Presentation01Icon} />,
+  },
   {
     value: 'marketplace' as const,
     label: 'Marketplace',
@@ -46,7 +58,7 @@ const NAVEGACAO_TABS = [
 ]
 
 export function App() {
-  const [aba, setAba] = useState<AbaAtiva>('marketplace')
+  const [aba, setAba] = useState<AbaAtiva>('capa')
   const [statusApi, setStatusApi] = useState<{
     ok: boolean
     produtos: number
@@ -130,6 +142,7 @@ export function App() {
 
       {/* Conteudo Principal */}
       <main className="relative z-10 mx-auto max-w-[1360px] px-4 pt-6 pb-12 sm:px-6">
+        {aba === 'capa' && <CapaView />}
         {aba === 'marketplace' && <MarketplaceView />}
         {aba === 'vendedor' && <VendedorView />}
         {aba === 'laboratorio' && <LaboratorioView />}
