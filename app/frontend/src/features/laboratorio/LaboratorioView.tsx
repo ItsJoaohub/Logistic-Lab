@@ -532,11 +532,15 @@ export function LaboratorioView() {
                     stroke="#94a3b8"
                     fontSize={11}
                     width={46}
-                    tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))}
+                    tickFormatter={(v: number) =>
+                      v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v)
+                    }
                   />
                   <Tooltip
                     cursor={{ fill: 'rgba(255,255,255,0.04)' }}
                     formatter={(value) => [formatarNumero(Number(value)), 'Operações']}
+                    labelStyle={{ color: '#f8fafc', fontWeight: 600, marginBottom: '2px' }}
+                    itemStyle={{ color: '#38bdf8' }}
                     contentStyle={{
                       backgroundColor: 'rgba(10, 15, 28, 0.94)',
                       border: '1px solid rgba(255,255,255,0.16)',
@@ -548,6 +552,7 @@ export function LaboratorioView() {
                   <Bar
                     dataKey="operacoes"
                     name="Operações"
+                    fill="#38bdf8"
                     radius={[8, 8, 0, 0]}
                     maxBarSize={56}
                     isAnimationActive={false}
