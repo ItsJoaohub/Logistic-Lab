@@ -1,0 +1,106 @@
+Modulo 4 - Ordenacao de Produtos por Preco Medio
+Base consolidada: data/processado/produtos_ordenacao.csv
+Total de produtos disponiveis: 32951
+Menor preco medio: R$ 0.85
+Maior preco medio: R$ 6735.00
+
+Ordenacao do catalogo completo (32.951 produtos)
+Validacao: Heap Sort, Quick Sort e Merge Sort produziram sequencias
+de precos identicas nos dois sentidos (crescente e decrescente).
+
+Mais baratos -> Mais caros (crescente)
+  Heap Sort   | tempo:   174.21 ms | comparacoes:    887329 | trocas:    464984
+  Quick Sort  | tempo:   179.83 ms | comparacoes:   1703862 | trocas:    200567
+  Merge Sort  | tempo:   131.47 ms | comparacoes:    452777 | movimentacoes:    494631
+
+Mais caros -> Mais baratos (decrescente)
+  Heap Sort   | tempo:   207.45 ms | comparacoes:    887456 | trocas:    465162
+  Quick Sort  | tempo:   195.47 ms | comparacoes:   1687565 | trocas:    197444
+  Merge Sort  | tempo:   125.10 ms | comparacoes:    452670 | movimentacoes:    494631
+
+Top 10 produtos mais baratos
+   1. R$     0.85 | construcao_ferramentas_construcao | qtd=3    | id=8a3254bee785a526d548a81a9bc3c9be
+   2. R$     1.20 | beleza_saude                     | qtd=10   | id=270516a3f41dc035aa87d220228f844c
+   3. R$     1.20 | beleza_saude                     | qtd=10   | id=05b515fdc76e888aada3c6d66c201dff
+   4. R$     2.20 | beleza_saude                     | qtd=1    | id=46fce52cef5caa7cc225a5531c946c8b
+   5. R$     2.29 | papelaria                        | qtd=1    | id=310dc32058903b6416c71faff132df9e
+   6. R$     2.90 | pet_shop                         | qtd=1    | id=680cc8535be7cc69544238c1d6a83fe8
+   7. R$     2.99 | papelaria                        | qtd=1    | id=2e8316b31db34314f393806fd7b6e185
+   8. R$     3.00 | sem_categoria                    | qtd=2    | id=44d53f1240d6332232e4393c06500475
+   9. R$     3.06 | utilidades_domesticas            | qtd=3    | id=29781581fb82fe2389560a3a5331d0ee
+  10. R$     3.49 | automotivo                       | qtd=3    | id=1716ea399ed8ee62ba811e6f55180f45
+
+Top 10 produtos mais caros
+   1. R$  6735.00 | utilidades_domesticas            | qtd=1    | id=489ae2aa008f021502940f251d4cce7f
+   2. R$  6729.00 | pcs                              | qtd=1    | id=69c590f7ffc7bf8db97190b6cb6ed62e
+   3. R$  6499.00 | artes                            | qtd=1    | id=1bdf5e6731585cf01aa8169c7028d6ad
+   4. R$  4799.00 | eletroportateis                  | qtd=1    | id=a6492cc69376c469ab6f61d8f44de961
+   5. R$  4690.00 | eletroportateis                  | qtd=1    | id=c3ed642d592594bb648ff4a04cee2747
+   6. R$  4590.00 | pcs                              | qtd=1    | id=259037a6a41845e455183f89c5035f18
+   7. R$  4399.87 | instrumentos_musicais            | qtd=1    | id=a1beef8f3992dbd4cd8726796aa69c53
+   8. R$  4099.99 | consoles_games                   | qtd=1    | id=6cdf8fc1d741c76586d8b6b15e9eef30
+   9. R$  3999.90 | relogios_presentes               | qtd=1    | id=6902c1962dd19d540807d0ab8fade5c6
+  10. R$  3999.00 | eletroportateis                  | qtd=1    | id=4ca7b91a31637bd24fb8e559d5e015e4
+
+Experimentos comparativos (chave: preco_medio, ordem crescente)
+Semente de amostragem: 42
+Nota: Quick Sort usa pivo fixo no ultimo elemento (Lomuto iterativo),
+evidenciando a degradacao O(n^2) em entradas ja ordenadas ou inversas.
+
+Cenario 1: Dados aleatorios
+       N | Algoritmo   |  Tempo (ms) |  Comparacoes |  Trocas/Mov. | Mem. pico (KB)
+  --------------------------------------------------------------------------------
+     100 | Heap Sort   |       0.185 |         1040 |          591 |           0.96
+     100 | Quick Sort  |       0.099 |          789 |          192 |           0.99
+     100 | Merge Sort  |       0.155 |          552 |          672 |           2.86
+     500 | Heap Sort   |       1.348 |         7472 |         4065 |           4.23
+     500 | Quick Sort  |       0.679 |         5204 |         2385 |           4.56
+     500 | Merge Sort  |       0.964 |         3856 |         4488 |           9.66
+    1000 | Heap Sort   |       2.778 |        16831 |         9049 |           8.13
+    1000 | Quick Sort  |       1.414 |        10566 |         4603 |           8.52
+    1000 | Merge Sort  |       2.250 |         8711 |         9976 |          17.90
+    5000 | Heap Sort   |      18.004 |       107731 |        57070 |          39.38
+    5000 | Quick Sort  |      10.704 |        91329 |        25826 |          39.80
+    5000 | Merge Sort  |      13.674 |        55213 |        61808 |          83.44
+   10000 | Heap Sort   |      45.435 |       235387 |       124106 |          78.45
+   10000 | Quick Sort  |      29.088 |       253059 |        56962 |          78.91
+   10000 | Merge Sort  |      31.070 |       120448 |       133616 |         165.99
+
+Cenario 2: Dados previamente ordenados (crescente)
+       N | Algoritmo   |  Tempo (ms) |  Comparacoes |  Trocas/Mov. | Mem. pico (KB)
+  --------------------------------------------------------------------------------
+     100 | Heap Sort   |       0.191 |         1086 |          639 |           0.96
+     100 | Quick Sort  |       0.491 |         4950 |            0 |           0.96
+     100 | Merge Sort  |       0.143 |          316 |          672 |           2.86
+     500 | Heap Sort   |       1.314 |         7724 |         4296 |           4.23
+     500 | Quick Sort  |      10.316 |       124750 |            0 |           4.29
+     500 | Merge Sort  |       0.840 |         2216 |         4488 |           9.63
+    1000 | Heap Sort   |       2.904 |        17478 |         9634 |           8.13
+    1000 | Quick Sort  |      41.822 |       499500 |            0 |           8.20
+    1000 | Merge Sort  |       1.716 |         4932 |         9976 |          17.88
+    5000 | Heap Sort   |      22.729 |       109673 |        59081 |          39.38
+    5000 | Quick Sort  |    1219.108 |     12497500 |            0 |          39.45
+    5000 | Merge Sort  |      11.597 |        29804 |        61808 |          83.41
+   10000 | Heap Sort   |      43.211 |       236686 |       126550 |          78.45
+   10000 | Quick Sort  |    4418.255 |     49995000 |            0 |          78.51
+   10000 | Merge Sort  |      21.285 |        64608 |       133616 |         165.99
+
+Cenario 3: Dados em ordem inversa (decrescente)
+       N | Algoritmo   |  Tempo (ms) |  Comparacoes |  Trocas/Mov. | Mem. pico (KB)
+  --------------------------------------------------------------------------------
+     100 | Heap Sort   |       0.165 |          945 |          514 |           0.96
+     100 | Quick Sort  |       0.308 |         4362 |           54 |           0.96
+     100 | Merge Sort  |       0.136 |          358 |          672 |           2.86
+     500 | Heap Sort   |       1.211 |         6988 |         3658 |           4.23
+     500 | Quick Sort  |       7.269 |        91019 |          302 |           4.34
+     500 | Merge Sort  |       0.883 |         2348 |         4488 |           9.63
+    1000 | Heap Sort   |       2.608 |        15985 |         8321 |           8.13
+    1000 | Quick Sort  |      21.660 |       299430 |          624 |           8.30
+    1000 | Merge Sort  |       2.027 |         5260 |         9976 |          17.88
+    5000 | Heap Sort   |      20.342 |       103091 |        53290 |          39.38
+    5000 | Quick Sort  |     505.336 |      5201389 |         3375 |          39.61
+    5000 | Merge Sort  |      12.520 |        33535 |        61808 |          83.44
+   10000 | Heap Sort   |      36.975 |       226152 |       116323 |          78.45
+   10000 | Quick Sort  |    1308.898 |     17266429 |         6961 |          78.75
+   10000 | Merge Sort  |      22.183 |        72297 |       133616 |         165.99
+
