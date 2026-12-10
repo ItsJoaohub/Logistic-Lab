@@ -128,7 +128,6 @@ export function MarketplaceView() {
   const [ordem, setOrdem] = useState<'desc' | 'asc'>('desc')
   const [quantidade, setQuantidade] = useState<string>('1000')
   const [cenario, setCenario] = useState<'aleatorio' | 'ordenado' | 'inverso'>('aleatorio')
-  const [categoria, setCategoria] = useState<string>('todas')
   const [busca, setBusca] = useState<string>('')
   const [pagina, setPagina] = useState<number>(1)
 
@@ -156,7 +155,7 @@ export function MarketplaceView() {
         ordem,
         quantidade,
         cenario,
-        categoria,
+        categoria: 'todas',
         busca: busca.trim() || undefined,
         pagina,
         por_pagina: 24,
@@ -167,7 +166,7 @@ export function MarketplaceView() {
     } finally {
       setCarregando(false)
     }
-  }, [algoritmo, ordem, quantidade, cenario, categoria, busca, pagina])
+  }, [algoritmo, ordem, quantidade, cenario, busca, pagina])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -179,7 +178,7 @@ export function MarketplaceView() {
   // Reseta comparacao quando parametros mudam
   useEffect(() => {
     setComparacao(null)
-  }, [quantidade, cenario, ordem, categoria])
+  }, [quantidade, cenario, ordem])
 
   const executarComparacao = async () => {
     if (comparando) return
@@ -189,7 +188,7 @@ export function MarketplaceView() {
         quantidade,
         cenario,
         ordem,
-        categoria,
+        categoria: 'todas',
       })
       setComparacao(res)
       toast.success(`Comparação concluída (${formatarNumero(res.quantidade_processada)} itens)`, {
@@ -237,11 +236,6 @@ export function MarketplaceView() {
       description: `${produto.nome_exibicao} — ${formatarMoeda(produto.preco_medio)} (+ ${formatarMoeda(produto.frete_medio)} frete)`,
     })
   }
-
-  const categoriasOpts = [
-    { value: 'todas', label: 'Todas as categorias' },
-    ...(dados?.categorias.slice(0, 35).map((c) => ({ value: c.id, label: c.label })) ?? []),
-  ]
 
   const exec = dados?.execucao
   const pag = dados?.paginacao
@@ -292,7 +286,7 @@ export function MarketplaceView() {
 
       {/* Painel de filtros e telemetria */}
       <section className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#18191C]">
-        <div className="grid grid-cols-2 gap-2.5 p-3.5 sm:gap-3 sm:p-4 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-2.5 p-3.5 sm:grid-cols-2 sm:gap-3 sm:p-4 lg:grid-cols-4">
           <SelectField
             id="filtro-algoritmo"
             label="Algoritmo"
@@ -302,7 +296,6 @@ export function MarketplaceView() {
               setPagina(1)
             }}
             options={ALGORITMOS_OPTS}
-            className="col-span-2 md:col-span-1"
           />
 
           <SelectField
@@ -336,17 +329,6 @@ export function MarketplaceView() {
               setPagina(1)
             }}
             options={CENARIO_OPTS}
-          />
-
-          <SelectField
-            id="filtro-categoria"
-            label="Categoria"
-            value={categoria}
-            onChange={(v) => {
-              setCategoria(v)
-              setPagina(1)
-            }}
-            options={categoriasOpts}
           />
         </div>
 
@@ -605,7 +587,7 @@ export function MarketplaceView() {
             Nenhum produto corresponde à busca
           </p>
           <p className="text-[12px] text-[#8E8E93]">
-            Limpe o campo de busca ou troque a categoria selecionada para ver os itens ordenados.
+            Limpe o campo de busca para ver os itens ordenados.
           </p>
           {busca && (
             <button
