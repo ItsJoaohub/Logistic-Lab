@@ -12,6 +12,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Legend,
   Line,
   LineChart,
@@ -132,18 +133,21 @@ export function LaboratorioView() {
         operacoes: cmp.bfs.total_operacoes,
         custo: cmp.bfs.custo_prioridade,
         paradas: cmp.bfs.paradas,
+        cor: '#34d399',
       },
       {
         algoritmo: 'DFS',
         operacoes: cmp.dfs.total_operacoes,
         custo: cmp.dfs.custo_prioridade,
         paradas: cmp.dfs.paradas,
+        cor: '#fbbf24',
       },
       {
         algoritmo: 'Dijkstra',
         operacoes: cmp.dijkstra.total_operacoes,
         custo: cmp.dijkstra.custo_prioridade,
         paradas: cmp.dijkstra.paradas,
+        cor: '#a78bfa',
       },
     ]
   }, [dados])
@@ -369,34 +373,43 @@ export function LaboratorioView() {
         </section>
 
         {/* Grafos Benchmark */}
-        <section className="glass-panel flex flex-col justify-between rounded-3xl p-5 xl:col-span-5">
+        <section className="glass-panel flex flex-col gap-4 rounded-3xl p-5 xl:col-span-5">
           <div>
-            <div className="mb-4">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300 uppercase">
-                <HugeiconsIcon icon={GitBranchIcon} size={14} />
-                <span>Módulo 3 · Benchmark no Grafo do Vendedor Padrão</span>
-              </div>
-              <h2 className="mt-0.5 text-lg font-semibold text-white">
-                Custo vs. Operações (BFS, DFS e Dijkstra)
-              </h2>
-              {dados.grafos.resumo_grafo && (
-                <p className="mt-0.5 text-xs text-zinc-400">
-                  {dados.grafos.resumo_grafo.total_vertices} vértices ·{' '}
-                  {dados.grafos.resumo_grafo.total_arestas} arestas · destino:{' '}
-                  <strong className="text-zinc-200">
-                    {dados.grafos.comparacao_buscas?.destino_rotulo}
-                  </strong>
-                </p>
-              )}
+            <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300 uppercase">
+              <HugeiconsIcon icon={GitBranchIcon} size={14} />
+              <span>Módulo 3 · Benchmark no Grafo do Vendedor Padrão</span>
             </div>
+            <h2 className="mt-0.5 text-lg font-semibold text-white">
+              Custo vs. Operações (BFS, DFS e Dijkstra)
+            </h2>
+            {dados.grafos.resumo_grafo && (
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {dados.grafos.resumo_grafo.total_vertices} vértices ·{' '}
+                {dados.grafos.resumo_grafo.total_arestas} arestas · destino:{' '}
+                <strong className="text-zinc-200">
+                  {dados.grafos.comparacao_buscas?.destino_rotulo}
+                </strong>
+              </p>
+            )}
+          </div>
 
-            <div className="h-[240px] w-full rounded-2xl border border-white/10 bg-black/25 p-3">
+          {/* Grafico 1: Operacoes executadas (escala propria) */}
+          <div className="rounded-2xl border border-white/10 bg-black/25 p-3.5">
+            <div className="mb-2 flex items-center justify-between text-xs">
+              <span className="font-semibold text-zinc-200">Operações executadas</span>
+              <span className="font-mono text-[11px] text-zinc-400">esforço computacional</span>
+            </div>
+            <div className="h-[168px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={dadosGrafosChart}>
+                <BarChart
+                  data={dadosGrafosChart}
+                  margin={{ top: 6, right: 12, left: -8, bottom: 0 }}
+                >
                   <CartesianGrid stroke="rgba(255,255,255,0.07)" strokeDasharray="3 3" />
                   <XAxis dataKey="algoritmo" stroke="#94a3b8" fontSize={12} />
-                  <YAxis stroke="#94a3b8" fontSize={12} />
+                  <YAxis stroke="#94a3b8" fontSize={11} />
                   <Tooltip
+                    cursor={{ fill: 'rgba(255,255,255,0.04)' }}
                     contentStyle={{
                       backgroundColor: 'rgba(10, 15, 28, 0.94)',
                       border: '1px solid rgba(255,255,255,0.16)',
@@ -405,19 +418,62 @@ export function LaboratorioView() {
                       color: '#f8fafc',
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
                   <Bar
                     dataKey="operacoes"
                     name="Operações"
-                    fill="#38bdf8"
                     radius={[8, 8, 0, 0]}
+                    maxBarSize={56}
                     isAnimationActive={false}
+                  >
+                    {dadosGrafosChart.map((item) => (
+                      <Cell key={item.algoritmo} fill={item.cor} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Grafico 2: Custo de prioridade vs. Paradas (escala propria) */}
+          <div className="rounded-2xl border border-white/10 bg-black/25 p-3.5">
+            <div className="mb-2 flex items-center justify-between text-xs">
+              <span className="font-semibold text-zinc-200">Custo de prioridade vs. Paradas</span>
+              <span className="font-mono text-[11px] text-zinc-400">qualidade da rota</span>
+            </div>
+            <div className="h-[176px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={dadosGrafosChart}
+                  margin={{ top: 6, right: 12, left: -12, bottom: 0 }}
+                >
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" strokeDasharray="3 3" />
+                  <XAxis dataKey="algoritmo" stroke="#94a3b8" fontSize={12} />
+                  <YAxis stroke="#94a3b8" fontSize={11} />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                    contentStyle={{
+                      backgroundColor: 'rgba(10, 15, 28, 0.94)',
+                      border: '1px solid rgba(255,255,255,0.16)',
+                      borderRadius: '14px',
+                      fontSize: '12px',
+                      color: '#f8fafc',
+                    }}
                   />
+                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '4px' }} />
                   <Bar
                     dataKey="custo"
                     name="Custo de prioridade"
                     fill="#a78bfa"
                     radius={[8, 8, 0, 0]}
+                    maxBarSize={40}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="paradas"
+                    name="Paradas"
+                    fill="#38bdf8"
+                    radius={[8, 8, 0, 0]}
+                    maxBarSize={40}
                     isAnimationActive={false}
                   />
                 </BarChart>
@@ -426,31 +482,44 @@ export function LaboratorioView() {
           </div>
 
           {dados.grafos.comparacao_buscas && (
-            <div className="mt-4 space-y-2 text-xs">
-              {(
-                [
-                  ['BFS', dados.grafos.comparacao_buscas.bfs, 'text-emerald-300'],
-                  ['DFS', dados.grafos.comparacao_buscas.dfs, 'text-amber-300'],
-                  ['Dijkstra', dados.grafos.comparacao_buscas.dijkstra, 'text-violet-300'],
-                ] as const
-              ).map(([nome, info, cor]) => (
-                <div
-                  key={nome}
-                  className="rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5"
-                >
-                  <div className="flex items-center justify-between font-mono">
-                    <span className={`font-bold ${cor}`}>{nome}</span>
-                    <span className="text-zinc-200 tabular-nums">
-                      {info.paradas} paradas · custo {info.custo_prioridade} ·{' '}
-                      {formatarNumero(info.total_operacoes)} ops
-                    </span>
+            <>
+              <div className="space-y-2 text-xs">
+                {(
+                  [
+                    ['BFS', dados.grafos.comparacao_buscas.bfs, 'text-emerald-300'],
+                    ['DFS', dados.grafos.comparacao_buscas.dfs, 'text-amber-300'],
+                    ['Dijkstra', dados.grafos.comparacao_buscas.dijkstra, 'text-violet-300'],
+                  ] as const
+                ).map(([nome, info, cor]) => (
+                  <div
+                    key={nome}
+                    className="rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-mono">
+                      <span className={`font-bold ${cor}`}>{nome}</span>
+                      <span className="text-zinc-200 tabular-nums">
+                        {info.paradas} {info.paradas === 1 ? 'parada' : 'paradas'} · custo{' '}
+                        {info.custo_prioridade} · {formatarNumero(info.total_operacoes)} ops
+                      </span>
+                    </div>
+                    <div className="mt-1 line-clamp-2 font-mono text-[10.5px] text-zinc-400">
+                      {info.rotulos.join(' → ')}
+                    </div>
                   </div>
-                  <div className="mt-1 line-clamp-2 font-mono text-[10.5px] text-zinc-400">
-                    {info.rotulos.join(' → ')}
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+
+              <p className="mt-auto rounded-2xl border border-white/8 bg-white/[0.025] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-zinc-400">
+                <strong className="text-zinc-200">Trade-off:</strong> BFS minimiza saltos (
+                {dados.grafos.comparacao_buscas.bfs.paradas}{' '}
+                {dados.grafos.comparacao_buscas.bfs.paradas === 1 ? 'parada' : 'paradas'}), DFS
+                explora em profundidade sem otimizar custo (
+                {dados.grafos.comparacao_buscas.dfs.custo_prioridade}) e{' '}
+                <span className="text-violet-300">Dijkstra</span> encontra o menor custo de
+                prioridade ({dados.grafos.comparacao_buscas.dijkstra.custo_prioridade}) ao custo de{' '}
+                {formatarNumero(dados.grafos.comparacao_buscas.dijkstra.total_operacoes)} operações.
+              </p>
+            </>
           )}
         </section>
       </div>
